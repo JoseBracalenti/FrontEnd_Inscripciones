@@ -6,7 +6,8 @@ export interface DivisionHorarioDto {
   id: number
   letra: string
   horarios: string
-  cupo: number
+  /** null = sin límite de cupo (así lo trata el backend) */
+  cupo: number | null
   cantidadInscriptos: number
   instrumentoDescripcion?: string | null
 }
@@ -14,8 +15,9 @@ export interface DivisionHorarioDto {
 export interface CursoDisponibleDto {
   id: number
   descripcion: string
-  edadMinima: number
-  edadMaxima: number
+  /** null = sin límite de edad (P-21: solo los preparatorios de inglés tienen máximo) */
+  edadMinima: number | null
+  edadMaxima: number | null
   carreraId: number
   carreraNombre: string
   /** Enrollment cost for this course in the cycle; null if not defined */

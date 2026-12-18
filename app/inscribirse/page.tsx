@@ -100,12 +100,13 @@ export default function InscribirsePage() {
       .finally(() => setCursosLoading(false))
   }, [user, edad])
 
-  // Courses available for current age (API already filters by age; we only filter by having at least one division with cupo)
+  // La API ya filtra por edad (con su propia regla de fecha de referencia): acá no se repite,
+  // porque con edadMinima/edadMaxima null ("sin límite") la comparación ocultaba el curso.
+  // Solo se exige al menos una división con cupo; cupo null = sin límite, como en el backend.
+  const tieneCupo = (d: DivisionHorarioDto) => d.cupo == null || d.cupo > d.cantidadInscriptos
   const availableCourses = cursosDisponibles.filter((c) => {
     if (edad === null) return false
-    if (edad < c.edadMinima || edad > c.edadMaxima) return false
-    const withCupo = c.divisiones.filter((d) => d.cupo > d.cantidadInscriptos)
-    return withCupo.length > 0
+    return c.divisiones.some(tieneCupo)
   })
 
   // Divisions for selected course with available spots
@@ -119,8 +120,8 @@ export default function InscribirsePage() {
   const cuotaMensual = montoMatricula != null ? montoMatricula / 10 : null
   const availableDivisions = selectedCourse
     ? selectedCourse.divisiones
-        .filter((d) => d.cupo > d.cantidadInscriptos)
-        .map((d) => ({ ...d, spots: d.cupo - d.cantidadInscriptos }))
+        .filter(tieneCupo)
+        .map((d) => ({ ...d, spots: d.cupo == null ? null : d.cupo - d.cantidadInscriptos }))
     : []
 
   const handleLogout = () => {
@@ -156,7 +157,7 @@ export default function InscribirsePage() {
     }))
   }
 
-  const handleDivisionSelect = (division: DivisionHorarioDto & { spots: number }) => {
+  const handleDivisionSelect = (division: DivisionHorarioDto & { spots: number | null }) => {
     setFormData((prev) => ({
       ...prev,
       idDivisionHorario: division.id,
@@ -633,9 +634,7 @@ export default function InscribirsePage() {
                             {availableCourses
                               .filter((c) => c.carreraNombre === carrera)
                               .map((course) => {
-                                const totalCupos = course.divisiones.filter(
-                                  (d) => d.cupo > d.cantidadInscriptos
-                                ).length
+                                const totalCupos = course.divisiones.filter(tieneCupo).length
                                 return (
                                   <Card
                                     key={course.id}
@@ -718,8 +717,8 @@ export default function InscribirsePage() {
                               </div>
                               <div className="flex items-center gap-2">
                                 <Users className="h-4 w-4 text-muted-foreground" />
-                                <Badge variant={division.spots <= 2 ? "destructive" : "secondary"}>
-                                  {division.spots} cupos
+                                <Badge variant={division.spots != null && division.spots <= 2 ? "destructive" : "secondary"}>
+                                  {division.spots == null ? "Sin límite de cupo" : `${division.spots} cupos`}
                                 </Badge>
                               </div>
                             </CardContent>
