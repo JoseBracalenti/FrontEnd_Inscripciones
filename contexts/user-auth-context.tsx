@@ -117,14 +117,18 @@ export function UserAuthProvider({ children }: { children: React.ReactNode }) {
   const refreshIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const checkAuth = useCallback(async () => {
-    const accessToken = tokenStorage.getAccessToken()
-    if (!accessToken || tokenStorage.isTokenExpired(accessToken)) {
+    const refresh = tokenStorage.getRefreshToken()
+    const sesion = tokenStorage.sesionGuardada(tokenStorage.getAccessToken(), refresh)
+    if (sesion === "sin-sesion") {
       tokenStorage.clearTokens()
       setUser(null)
       setIsLoading(false)
       return
     }
     try {
+      // Access token vencido con la sesión viva (por ejemplo, el volante abierto en otra pestaña): se renueva, y la
+      // sesión se cierra solo si eso falla
+      if (sesion === "renovar" && refresh) await authService.refreshToken(refresh)
       const authProfile = await authService.getProfile()
       const fullProfile = await fetchFullUserProfile(authProfile)
       setUser(fullProfile)
