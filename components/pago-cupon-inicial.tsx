@@ -177,8 +177,14 @@ export function PagoCuponInicial({ inscripcionId }: { inscripcionId: number | nu
         nroReferencia !== null && (
           <div className="space-y-2 print:hidden">
             <div className="flex flex-wrap gap-2">
+              {/* Mientras se pide el código, deshabilitado: así no se pide otro en paralelo (dos renovaciones de sesión a la
+                  vez) ni aparece un instante el aviso de "no habilitado" antes de saber si hay página de pago */}
               {sinPagoOnline === null && (
-                <BotonPagarOnline pago={pago} onClick={() => pagarOnline(nroReferencia, codigo)} />
+                <BotonPagarOnline
+                  pago={pago}
+                  disabled={codigoPago.tipo === "cargando"}
+                  onClick={() => pagarOnline(nroReferencia, codigo)}
+                />
               )}
               <Button variant="outline" asChild>
                 <Link href={`${MI_DEUDA}/volante/${nroReferencia}`} target="_blank" rel="noopener">

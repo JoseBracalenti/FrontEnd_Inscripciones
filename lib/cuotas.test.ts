@@ -151,6 +151,15 @@ describe("estadoCuponInicial", () => {
     assert.equal(estadoCuponInicial(estadoCuenta(inscripcion(42, [sinCargo, cuota(2)])), 42).tipo, "sin-saldo")
   })
 
+  test("la cuota 1 PAGADA alcanza aunque figure con saldo", () => {
+    // Cada condición de «ya no debe» por separado: acá solo el estado PAGADA, con saldo mayor a 0 y sin cargo en false
+    const pagadaConSaldo = cuota(1, { estado: "PAGADA", saldoRestante: 25750 })
+    assert.deepEqual(estadoCuponInicial(estadoCuenta(inscripcion(42, [pagadaConSaldo, cuota(2)])), 42), {
+      tipo: "sin-saldo",
+      cuota: pagadaConSaldo,
+    })
+  })
+
   test("la cuota 1 impaga sin número de referencia se paga en tesorería", () => {
     const sinReferencia = cuota(1, { nroReferencia: null })
     assert.deepEqual(estadoCuponInicial(estadoCuenta(inscripcion(42, [sinReferencia, cuota(2)])), 42), {
