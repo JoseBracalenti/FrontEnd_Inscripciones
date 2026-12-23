@@ -33,6 +33,8 @@ import { useUserAuth } from "@/contexts/user-auth-context"
 import { inscripcionesService } from "@/lib/services/inscripciones.service"
 import { ApiError } from "@/lib/api-client"
 import { esCuotasPendientes } from "@/lib/inscripciones.types"
+import { calcularEdad } from "@/lib/edad"
+import { enumerar, formatFecha } from "@/lib/utils/formato"
 import type { CursoDisponibleDto, DivisionHorarioDto } from "@/lib/inscripciones.types"
 
 const STEPS = [
@@ -72,12 +74,6 @@ function rangoEdad(c: CursoDisponibleDto): string {
   return `${c.edadMinima}–${c.edadMaxima} años`
 }
 
-/** "DNI", "DNI y teléfono", "nombre, DNI y teléfono" */
-function enumerar(items: string[]): string {
-  if (items.length <= 1) return items.join("")
-  return `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`
-}
-
 export default function InscribirsePage() {
   const router = useRouter()
   const { user, isLoading: authLoading, logout } = useUserAuth()
@@ -104,17 +100,10 @@ export default function InscribirsePage() {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  // Calculate age from user profile
+  // Edad como la calcula el backend: con ella decide si el perfil trae al responsable (y acá, si hay paso 2)
   useEffect(() => {
     if (user?.fechaNacimiento) {
-      const hoy = new Date()
-      const nacimiento = new Date(user.fechaNacimiento)
-      let edadCalc = hoy.getFullYear() - nacimiento.getFullYear()
-      const mes = hoy.getMonth() - nacimiento.getMonth()
-      if (mes < 0 || (mes === 0 && hoy.getDate() < nacimiento.getDate())) {
-        edadCalc--
-      }
-      setEdad(edadCalc)
+      setEdad(calcularEdad(user.fechaNacimiento))
     }
   }, [user])
 
@@ -149,12 +138,16 @@ export default function InscribirsePage() {
   const cursosDisponibles = anio != null ? cursosPorAnio[anio] ?? [] : []
   const availableCourses = edad === null ? [] : conCupo(cursosDisponibles)
 
-  // El backend no exige datos del responsable para matricular: lo que falte se avisa, pero no traba el asistente
+  // El backend no exige datos del responsable para matricular: lo que falte se avisa, pero no traba el asistente.
+  // Son los que el registro le pide al tutor de un menor (PUF-123), salvo la fecha de nacimiento: el perfil no la trae.
+  const tutor = user?.responsable
   const datosTutorFaltantes = [
-    !user?.tutorNombre && "nombre",
-    !user?.tutorApellido && "apellido",
-    !user?.tutorDni && "DNI",
-    !user?.tutorTelefono && "teléfono",
+    !tutor?.nombre && "nombre",
+    !tutor?.apellido && "apellido",
+    !tutor?.numeroDocumento && "número de documento",
+    !tutor?.domicilio && "domicilio",
+    !tutor?.telefono && "teléfono",
+    !tutor?.email && "email",
   ].filter((d): d is string => !!d)
 
   // Divisions for selected course with available spots
@@ -604,11 +597,7 @@ export default function InscribirsePage() {
                     </div>
                     <div className="space-y-2">
                       <Label>Fecha de nacimiento</Label>
-                      <Input 
-                        value={new Date(user.fechaNacimiento).toLocaleDateString("es-AR")} 
-                        disabled 
-                        className="bg-muted" 
-                      />
+                      <Input value={formatFecha(user.fechaNacimiento)} disabled className="bg-muted" />
                       {edad !== null && (
                         <p className="text-xs text-muted-foreground">
                           Edad: {edad} años {edad < 18 && "(menor - se requerirán datos del tutor)"}
@@ -665,27 +654,35 @@ export default function InscribirsePage() {
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div className="space-y-2">
                         <Label>Nombre</Label>
-                        <Input value={user.tutorNombre ?? ""} disabled className="bg-muted" />
+                        <Input value={tutor?.nombre ?? ""} disabled className="bg-muted" />
                       </div>
                       <div className="space-y-2">
                         <Label>Apellido</Label>
-                        <Input value={user.tutorApellido ?? ""} disabled className="bg-muted" />
+                        <Input value={tutor?.apellido ?? ""} disabled className="bg-muted" />
                       </div>
                       <div className="space-y-2">
-                        <Label>DNI</Label>
-                        <Input value={user.tutorDni ?? ""} disabled className="bg-muted" />
+                        <Label>{tutor?.tipoDocumento ? `Número de documento (${tutor.tipoDocumento})` : "Número de documento"}</Label>
+                        <Input value={tutor?.numeroDocumento ?? ""} disabled className="bg-muted" />
                       </div>
                       <div className="space-y-2">
                         <Label>Relación con el alumno</Label>
-                        <Input value={user.tutorRelacion ?? ""} disabled className="bg-muted" />
+                        <Input value={tutor?.parentesco ?? ""} disabled className="bg-muted" />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Domicilio</Label>
+                        <Input value={tutor?.domicilio ?? ""} disabled className="bg-muted" />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Localidad</Label>
+                        <Input value={tutor?.localidad ?? ""} disabled className="bg-muted" />
                       </div>
                       <div className="space-y-2">
                         <Label>Teléfono</Label>
-                        <Input value={user.tutorTelefono ?? ""} disabled className="bg-muted" />
+                        <Input value={tutor?.telefono ?? ""} disabled className="bg-muted" />
                       </div>
                       <div className="space-y-2">
                         <Label>Email</Label>
-                        <Input value={user.tutorEmail ?? ""} disabled className="bg-muted" />
+                        <Input value={tutor?.email ?? ""} disabled className="bg-muted" />
                       </div>
                     </div>
                   </div>
@@ -973,25 +970,29 @@ export default function InscribirsePage() {
                       </div>
                     </div>
 
-                    {user.esMenor && user.tutorNombre && (
+                    {user.esMenor && tutor && (
                       <div className="rounded-lg border p-4 space-y-3">
                         <h3 className="font-medium">Tutor/Responsable</h3>
                         <div className="grid gap-2 text-sm sm:grid-cols-2">
                           <div>
                             <span className="text-muted-foreground">Nombre: </span>
-                            <span className="font-medium">{user.tutorNombre} {user.tutorApellido}</span>
+                            <span className="font-medium">{tutor.nombre} {tutor.apellido}</span>
                           </div>
                           <div>
-                            <span className="text-muted-foreground">DNI: </span>
-                            <span className="font-medium">{user.tutorDni || "Sin cargar"}</span>
+                            <span className="text-muted-foreground">Documento: </span>
+                            <span className="font-medium">{tutor.numeroDocumento || "Sin cargar"}</span>
                           </div>
                           <div>
                             <span className="text-muted-foreground">Relación: </span>
-                            <span className="font-medium capitalize">{user.tutorRelacion}</span>
+                            <span className="font-medium capitalize">{tutor.parentesco}</span>
                           </div>
                           <div>
                             <span className="text-muted-foreground">Teléfono: </span>
-                            <span className="font-medium">{user.tutorTelefono || "Sin cargar"}</span>
+                            <span className="font-medium">{tutor.telefono || "Sin cargar"}</span>
+                          </div>
+                          <div>
+                            <span className="text-muted-foreground">Email: </span>
+                            <span className="font-medium">{tutor.email || "Sin cargar"}</span>
                           </div>
                         </div>
                       </div>

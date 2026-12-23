@@ -27,6 +27,12 @@ const pesos = new Intl.NumberFormat("es-AR", {
   maximumFractionDigits: 2,
 })
 
+/** Lista en castellano: "DNI", "DNI y teléfono", "nombre, DNI y teléfono". */
+export function enumerar(items: string[]): string {
+  if (items.length <= 1) return items.join("")
+  return `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`
+}
+
 /** Importe en pesos con separador de miles y 2 decimales: "$ 25.750,00". */
 export function formatPesos(monto: number | null | undefined): string {
   if (monto == null || Number.isNaN(monto)) return "—"
