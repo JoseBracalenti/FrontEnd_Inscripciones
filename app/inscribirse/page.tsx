@@ -35,7 +35,7 @@ import { inscripcionesService } from "@/lib/services/inscripciones.service"
 import { ApiError } from "@/lib/api-client"
 import { esCuotasPendientes } from "@/lib/inscripciones.types"
 import { calcularEdad } from "@/lib/edad"
-import { enumerar, formatFecha } from "@/lib/utils/formato"
+import { enumerar, formatFecha, formatPesos } from "@/lib/utils/formato"
 import type { CursoDisponibleDto, DivisionHorarioDto } from "@/lib/inscripciones.types"
 
 const STEPS = [
@@ -52,14 +52,10 @@ const STEPS = [
 const ANIO_ACTUAL = new Date().getFullYear()
 const ANIOS_OFERTA = [ANIO_ACTUAL, ANIO_ACTUAL + 1]
 
-function formatPesos(n: number | null | undefined): string {
-  if (n == null || Number.isNaN(n)) return "A confirmar en administración"
-  return new Intl.NumberFormat("es-AR", {
-    style: "currency",
-    currency: "ARS",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(n)
+/** Importe de la oferta en pesos; si el curso no lo tiene cargado, lo confirma tesorería (la oficina del pago). */
+function formatMonto(n: number | null | undefined): string {
+  if (n == null || Number.isNaN(n)) return "A confirmar en tesorería del Liceo"
+  return formatPesos(n)
 }
 
 // La API ya filtra por edad (con su propia regla de fecha de referencia): acá no se repite,
@@ -410,12 +406,12 @@ export default function InscribirsePage() {
                   {formData.metodoPago === "cuotas" && cuotaMensual != null && (
                     <div className="flex justify-between text-sm">
                       <span className="text-muted-foreground">Cuota mensual</span>
-                      <span className="font-medium">{formatPesos(cuotaMensual)}</span>
+                      <span className="font-medium">{formatMonto(cuotaMensual)}</span>
                     </div>
                   )}
                   <div className="flex justify-between text-sm font-medium">
                     <span>Total</span>
-                    <span className="text-primary">{formatPesos(montoMatricula)}</span>
+                    <span className="text-primary">{formatMonto(montoMatricula)}</span>
                   </div>
                 </div>
 
@@ -442,9 +438,10 @@ export default function InscribirsePage() {
                   <AlertTitle className="text-amber-800">Próximos pasos</AlertTitle>
                   <AlertDescription className="text-amber-700 text-sm">
                     Tu inscripción está en estado <strong>RESERVADA</strong>: ya tenés tu lugar en el curso y la
-                    reserva no vence. Se confirma cuando tesorería registra el pago del cupón inicial, que es la
-                    primera cuota ({formData.metodoPago === "contado" ? "en contado, el total" : "la primera de las diez"}).
-                    Si tenés dudas sobre el pago, consultá en la secretaría del Liceo.
+                    reserva no vence. Se confirma con el pago del cupón inicial, que es la primera cuota
+                    ({formData.metodoPago === "contado" ? "en contado, el total" : "la primera de las diez"}).
+                    Aunque lo pagues online, queda confirmada recién cuando se registra el pago. Si tenés dudas sobre
+                    el pago, consultá en tesorería del Liceo.
                   </AlertDescription>
                 </Alert>
 
@@ -773,7 +770,7 @@ export default function InscribirsePage() {
                                           </p>
                                           {course.montoMatricula != null && (
                                             <p className="text-sm font-medium text-primary mt-1">
-                                              {formatPesos(course.montoMatricula)}
+                                              {formatMonto(course.montoMatricula)}
                                             </p>
                                           )}
                                         </div>
@@ -864,7 +861,7 @@ export default function InscribirsePage() {
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-muted-foreground">Matrícula (año)</span>
-                      <span className="font-medium">{formatPesos(montoMatricula)}</span>
+                      <span className="font-medium">{formatMonto(montoMatricula)}</span>
                     </div>
                   </div>
 
@@ -894,7 +891,7 @@ export default function InscribirsePage() {
                           </p>
                           {montoMatricula != null && (
                             <p className="text-sm font-medium text-primary mt-1">
-                              Total: {formatPesos(montoMatricula)}
+                              Total: {formatMonto(montoMatricula)}
                             </p>
                           )}
                         </div>
@@ -922,7 +919,7 @@ export default function InscribirsePage() {
                           </p>
                           {cuotaMensual != null && (
                             <p className="text-sm font-medium text-primary mt-1">
-                              {formatPesos(cuotaMensual)} por mes · Total: {formatPesos(montoMatricula ?? undefined)}
+                              {formatMonto(cuotaMensual)} por mes · Total: {formatMonto(montoMatricula)}
                             </p>
                           )}
                         </div>
@@ -1044,12 +1041,12 @@ export default function InscribirsePage() {
                       {formData.metodoPago === "cuotas" && cuotaMensual != null && (
                         <div className="flex justify-between text-sm">
                           <span className="text-muted-foreground">Cuota mensual (10 pagos)</span>
-                          <span className="font-medium">{formatPesos(cuotaMensual)}</span>
+                          <span className="font-medium">{formatMonto(cuotaMensual)}</span>
                         </div>
                       )}
                       <div className="flex justify-between text-lg">
                         <span className="font-medium">Total</span>
-                        <span className="font-bold text-primary">{formatPesos(montoMatricula)}</span>
+                        <span className="font-bold text-primary">{formatMonto(montoMatricula)}</span>
                       </div>
                     </div>
                   </div>
