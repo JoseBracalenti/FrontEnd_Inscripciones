@@ -29,6 +29,7 @@ import {
 } from "lucide-react"
 import Link from "next/link"
 import Image from "next/image"
+import { PagoCuponInicial } from "@/components/pago-cupon-inicial"
 import { useUserAuth } from "@/contexts/user-auth-context"
 import { inscripcionesService } from "@/lib/services/inscripciones.service"
 import { ApiError } from "@/lib/api-client"
@@ -82,6 +83,8 @@ export default function InscribirsePage() {
   const [inscriptionComplete, setInscriptionComplete] = useState(false)
   const [inscriptionNumber, setInscriptionNumber] = useState("")
   const [cuotasPendientes, setCuotasPendientes] = useState(false)
+  // Con este id el estado de cuenta agrupa las cuotas de la inscripción (inscripcionId = iduInscripcionPublic)
+  const [inscripcionDeudaId, setInscripcionDeudaId] = useState<number | null>(null)
   const [formData, setFormData] = useState({
     curso: "" as number | "",
     cursoNombre: "",
@@ -236,6 +239,7 @@ export default function InscribirsePage() {
         setCuotasPendientes(true)
       } else {
         setInscriptionNumber(String(res.iduInscripcionPublic ?? res.idInscripcionAcademica))
+        setInscripcionDeudaId(res.iduInscripcionPublic ?? null)
       }
       setInscriptionComplete(true)
     } catch (err) {
@@ -420,8 +424,14 @@ export default function InscribirsePage() {
                     <Info className="h-4 w-4" />
                     <AlertTitle>Las cuotas se generan después</AlertTitle>
                     <AlertDescription className="text-sm">
-                      Tu inscripción quedó registrada, pero las cuotas todavía no se generaron. El Liceo las genera
-                      después y recién ahí vas a tener el cupón para pagar. No tenés que volver a inscribirte.
+                      <p>
+                        Tu inscripción quedó registrada, pero las cuotas todavía no se generaron. Cuando el Liceo las
+                        genere, vas a poder pagar el cupón online o imprimir el volante desde{" "}
+                        <Link href="/estudiante/deuda" className="font-medium text-primary underline-offset-4 hover:underline">
+                          Mi deuda
+                        </Link>
+                        . No tenés que volver a inscribirte.
+                      </p>
                     </AlertDescription>
                   </Alert>
                 )}
@@ -432,11 +442,13 @@ export default function InscribirsePage() {
                   <AlertTitle className="text-amber-800">Próximos pasos</AlertTitle>
                   <AlertDescription className="text-amber-700 text-sm">
                     Tu inscripción está en estado <strong>RESERVADA</strong>: ya tenés tu lugar en el curso y la
-                    reserva no vence. Se confirma cuando se acredita el pago del cupón inicial, que es la primera
-                    cuota ({formData.metodoPago === "contado" ? "en contado, el total" : "la primera de las diez"}).
+                    reserva no vence. Se confirma cuando tesorería registra el pago del cupón inicial, que es la
+                    primera cuota ({formData.metodoPago === "contado" ? "en contado, el total" : "la primera de las diez"}).
                     Si tenés dudas sobre el pago, consultá en la secretaría del Liceo.
                   </AlertDescription>
                 </Alert>
+
+                {!cuotasPendientes && <PagoCuponInicial inscripcionId={inscripcionDeudaId} />}
 
                 <div className="space-y-2 print:hidden">
                   <Button variant="outline" className="w-full bg-transparent" onClick={() => window.print()}>
@@ -943,7 +955,8 @@ export default function InscribirsePage() {
                     <Info className="h-4 w-4" />
                     <AlertTitle>Revisá los datos antes de confirmar</AlertTitle>
                     <AlertDescription>
-                      Al confirmar vas a ver el número de inscripción y vas a poder imprimir el comprobante.
+                      Al confirmar vas a ver el número de inscripción, vas a poder imprimir el comprobante y pagar
+                      el cupón inicial.
                     </AlertDescription>
                   </Alert>
 

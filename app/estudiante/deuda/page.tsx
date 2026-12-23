@@ -14,24 +14,14 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from "@/components/ui/empty"
-import { CreditCard, Loader2, Printer, Wallet } from "lucide-react"
+import { Loader2, Printer, Wallet } from "lucide-react"
+import { AvisoPagoOnline, BotonPagarOnline } from "@/components/pago-online"
+import { usePagoOnline } from "@/hooks/use-pago-online"
 import { ApiError } from "@/lib/api-client"
 import { deudaService } from "@/lib/services/deuda.service"
-import {
-  ACERCATE_A_TESORERIA,
-  esCuotaPagable,
-  esUrlPagoValida,
-  estadoCuota,
-  mensajeErrorCodigoBarras,
-} from "@/lib/deuda"
+import { esCuotaPagable, estadoCuota } from "@/lib/deuda"
 import { formatFecha, formatPesos } from "@/lib/utils/formato"
 import type { EstadoCuentaResponse } from "@/lib/deuda.types"
-
-/** Lo que pasó al tocar "Pagar online" en una cuota, por número de referencia. */
-type EstadoPago =
-  | { tipo: "cargando" }
-  | { tipo: "abierto"; url: string }
-  | { tipo: "error"; mensaje: string; irATesoreria: boolean }
 
 function mensajeDeError(error: unknown): string {
   if (error instanceof ApiError) {
@@ -46,7 +36,7 @@ export default function EstudianteDeudaPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [sinFicha, setSinFicha] = useState(false)
-  const [pagos, setPagos] = useState<Record<number, EstadoPago>>({})
+  const { pagos, pagarOnline } = usePagoOnline()
 
   useEffect(() => {
     let cancelado = false
@@ -67,35 +57,6 @@ export default function EstudianteDeudaPage() {
       cancelado = true
     }
   }, [])
-
-  const pagarOnline = async (nroReferencia: number) => {
-    setPagos((prev) => ({ ...prev, [nroReferencia]: { tipo: "cargando" } }))
-    let estado: EstadoPago
-    try {
-      const codigo = await deudaService.getCodigoBarras(nroReferencia)
-      if (esUrlPagoValida(codigo.urlPago)) {
-        window.open(codigo.urlPago, "_blank", "noopener,noreferrer")
-        estado = { tipo: "abierto", url: codigo.urlPago }
-      } else if (codigo.urlPago == null) {
-        // El backend no arma la URL mientras el pago online esté deshabilitado
-        // (deuda.pagos.pluspagos.habilitado=false hasta que la municipalidad lo confirme).
-        estado = {
-          tipo: "error",
-          mensaje: "El pago online todavía no está habilitado. Podés pagar con el volante en las cajas de cobro.",
-          irATesoreria: false,
-        }
-      } else {
-        estado = {
-          tipo: "error",
-          mensaje: "No pudimos obtener la página de pago online. Podés pagar con el volante.",
-          irATesoreria: false,
-        }
-      }
-    } catch (err) {
-      estado = { tipo: "error", ...mensajeErrorCodigoBarras(err) }
-    }
-    setPagos((prev) => ({ ...prev, [nroReferencia]: estado }))
-  }
 
   return (
     <div className="space-y-6">
@@ -225,18 +186,11 @@ export default function EstudianteDeudaPage() {
                               <TableCell className="text-right">
                                 {nroReferencia != null && esCuotaPagable(cuota) && (
                                   <div className="flex justify-end gap-2">
-                                    <Button
+                                    <BotonPagarOnline
                                       size="sm"
+                                      pago={pago}
                                       onClick={() => pagarOnline(nroReferencia)}
-                                      disabled={pago?.tipo === "cargando"}
-                                    >
-                                      {pago?.tipo === "cargando" ? (
-                                        <Loader2 className="h-4 w-4 animate-spin" />
-                                      ) : (
-                                        <CreditCard className="h-4 w-4" />
-                                      )}
-                                      Pagar online
-                                    </Button>
+                                    />
                                     <Button size="sm" variant="outline" asChild>
                                       <Link href={`/estudiante/deuda/volante/${nroReferencia}`}>
                                         <Printer className="h-4 w-4" />
@@ -250,23 +204,14 @@ export default function EstudianteDeudaPage() {
                             {pago?.tipo === "abierto" && (
                               <TableRow className="hover:bg-transparent">
                                 <TableCell colSpan={6} className="pt-0 text-right text-sm text-muted-foreground whitespace-normal">
-                                  Abrimos la página de pago en una pestaña nueva. ¿No se abrió?{" "}
-                                  <a
-                                    href={pago.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="font-medium text-primary underline-offset-4 hover:underline"
-                                  >
-                                    Ir a la página de pago
-                                  </a>
+                                  <AvisoPagoOnline pago={pago} />
                                 </TableCell>
                               </TableRow>
                             )}
                             {pago?.tipo === "error" && (
                               <TableRow className="hover:bg-transparent">
                                 <TableCell colSpan={6} className="pt-0 text-right text-sm text-destructive whitespace-normal" role="alert">
-                                  {pago.mensaje}
-                                  {pago.irATesoreria && <strong className="ml-1">{ACERCATE_A_TESORERIA}</strong>}
+                                  <AvisoPagoOnline pago={pago} />
                                 </TableCell>
                               </TableRow>
                             )}
