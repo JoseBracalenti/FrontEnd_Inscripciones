@@ -66,9 +66,14 @@ export function compararCuotas(a: CuotaEstadoCuentaDto, b: CuotaEstadoCuentaDto)
  * 1 de 10). Es la que confirma la inscripción (ADR-001, P-01: "la cuota 1 PAGADA confirma"), así que no se saltea
  * aunque no sea pagable: si se ofreciera la siguiente, el alumno pagaría una cuota que no confirma nada.
  */
-export function cuponInicial(cuotas: CuotaEstadoCuentaDto[]): CuotaEstadoCuentaDto | null {
-  if (cuotas.length === 0) return null
+export function cuponInicial(cuotas: CuotaEstadoCuentaDto[] | null | undefined): CuotaEstadoCuentaDto | null {
+  if (cuotas == null || cuotas.length === 0) return null
   return [...cuotas].sort(compararCuotas)[0]
+}
+
+/** La cuota ya no debe nada: pagada, sin cargo o sin saldo. */
+function cuotaSinSaldo(cuota: CuotaEstadoCuentaDto): boolean {
+  return cuota.sinCargo || cuota.estado === "PAGADA" || cuota.saldoRestante <= 0
 }
 
 /** Qué se le muestra al alumno sobre el cupón inicial de la inscripción que acaba de hacer. */
@@ -84,20 +89,24 @@ export type EstadoCuponInicial =
 
 /**
  * Busca en el estado de cuenta la inscripción recién hecha (inscripcionId del estado de cuenta = iduInscripcionPublic
- * de la matrícula) y dice qué hacer con su cupón inicial. Con estado null (cuenta sin ficha de alumno) o inscripción
- * null (la matrícula no devolvió el id) no hay con qué buscarlo.
+ * de la matrícula) y dice qué hacer con su cupón inicial. Sin estado (cuenta sin ficha de alumno) o sin inscripción
+ * (la matrícula no devolvió el id) no hay con qué buscarlo; si el estado de cuenta llega sin la lista de
+ * inscripciones, se toma como vacía.
+ *
+ * Regla única del cupón inicial (la misma en los dos frontends): si ya no debe (pagado, sin cargo o sin saldo) no hay
+ * nada que pagar y no se ofrece la cuota siguiente; si debe pero no tiene número de referencia, se paga en tesorería.
  */
 export function estadoCuponInicial(
-  estado: EstadoCuentaResponse | null,
-  inscripcionId: number | null
+  estado: EstadoCuentaResponse | null | undefined,
+  inscripcionId: number | null | undefined
 ): EstadoCuponInicial {
-  if (estado === null || inscripcionId === null) return { tipo: "no-disponible" }
-  const inscripcion = estado.inscripciones.find((i) => i.inscripcionId === inscripcionId)
-  const cuota = cuponInicial(inscripcion?.cuotas ?? [])
+  if (estado == null || inscripcionId == null) return { tipo: "no-disponible" }
+  const inscripcion = (estado.inscripciones ?? []).find((i) => i.inscripcionId === inscripcionId)
+  const cuota = cuponInicial(inscripcion?.cuotas)
   if (cuota === null) return { tipo: "no-disponible" }
+  if (cuotaSinSaldo(cuota)) return { tipo: "sin-saldo", cuota }
   if (esCuotaPagable(cuota) && cuota.nroReferencia != null) {
     return { tipo: "pagable", cuota, nroReferencia: cuota.nroReferencia }
   }
-  if (cuota.sinCargo || cuota.estado === "PAGADA" || cuota.saldoRestante <= 0) return { tipo: "sin-saldo", cuota }
   return { tipo: "en-tesoreria", cuota }
 }

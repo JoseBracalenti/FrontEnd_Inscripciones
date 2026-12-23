@@ -9,7 +9,7 @@ import { AvisoPagoOnline, BotonPagarOnline } from "@/components/pago-online"
 import { usePagoOnline } from "@/hooks/use-pago-online"
 import { deudaService } from "@/lib/services/deuda.service"
 import { ACERCATE_A_TESORERIA, mensajeErrorCodigoBarras } from "@/lib/deuda"
-import { estadoCuponInicial, type EstadoCuponInicial } from "@/lib/cuotas"
+import { estadoCuponInicial, resultadoUrlPago, type EstadoCuponInicial } from "@/lib/cuotas"
 import { formatFecha, formatPesos } from "@/lib/utils/formato"
 import type { CodigoBarrasCuotaDto } from "@/lib/deuda.types"
 
@@ -31,9 +31,9 @@ function VerMisCuotas() {
 
 /**
  * Bloque "Pagá el cupón inicial" de la pantalla final del asistente: busca la inscripción recién hecha en el estado de
- * cuenta del alumno y ofrece pagar su primera cuota online o con el volante. Si algo falla, la inscripción ya está
- * hecha: solo se avisa que el cupón está en Mi deuda. Al imprimir el comprobante salen el concepto, el importe y los
- * vencimientos, sin los botones ni los avisos.
+ * cuenta del alumno y ofrece pagar su primera cuota online (si está habilitado) o con el volante. Si algo falla, la
+ * inscripción ya está hecha: solo se avisa que el cupón está en Mi deuda. Al imprimir el comprobante salen el
+ * concepto, el importe y los vencimientos, sin los botones ni los avisos.
  *
  * @param inscripcionId iduInscripcionPublic de la matrícula (es el inscripcionId del estado de cuenta)
  */
@@ -47,8 +47,15 @@ export function PagoCuponInicial({ inscripcionId }: { inscripcionId: number | nu
     let cancelado = false
 
     async function cargar() {
-      const estado = inscripcionId === null ? null : await deudaService.getMiEstadoCuenta().catch(() => null)
-      const resultado = estadoCuponInicial(estado, inscripcionId)
+      let resultado: EstadoCuponInicial
+      try {
+        const estado = inscripcionId == null ? null : await deudaService.getMiEstadoCuenta()
+        resultado = estadoCuponInicial(estado, inscripcionId)
+      } catch {
+        // El estado de cuenta falló o llegó con una forma inesperada: la inscripción ya está hecha y el cupón se puede
+        // pagar desde Mi deuda
+        resultado = { tipo: "no-disponible" }
+      }
       if (cancelado) return
       setCupon(resultado)
       if (resultado.tipo !== "pagable") return
@@ -69,8 +76,11 @@ export function PagoCuponInicial({ inscripcionId }: { inscripcionId: number | nu
 
   if (cupon === null) {
     return (
-      <div className="flex items-center justify-center gap-2 py-2 text-sm text-muted-foreground print:hidden">
-        <Loader2 className="h-4 w-4 animate-spin" />
+      <div
+        role="status"
+        className="flex items-center justify-center gap-2 py-2 text-sm text-muted-foreground print:hidden"
+      >
+        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
         <span>Buscando tu cupón de pago...</span>
       </div>
     )
@@ -109,11 +119,16 @@ export function PagoCuponInicial({ inscripcionId }: { inscripcionId: number | nu
   }
 
   const nroReferencia = cupon.tipo === "pagable" ? cupon.nroReferencia : null
-  const pago = nroReferencia !== null ? pagos[nroReferencia] : undefined
   const codigo = codigoPago.tipo === "listo" ? codigoPago.codigo : null
   // 409 (pagado, sin cargo o pasado el segundo vencimiento) o 404: no hay volante ni pago online, se paga en tesorería
   const soloTesoreria = codigoPago.tipo === "error" && codigoPago.irATesoreria
   const puedePagar = nroReferencia !== null && !soloTesoreria
+  // Con el código ya pedido se sabe si hay página de pago. Si no la hay (urlPago null: pago online deshabilitado) no se
+  // ofrece "Pagar online" para que falle al tocarlo: se dice por qué, como texto informativo, y queda el volante.
+  const urlPago = codigo !== null ? resultadoUrlPago(codigo.urlPago) : null
+  const sinPagoOnline = urlPago?.tipo === "error" ? urlPago.mensaje : null
+  // Sin botón tampoco va el aviso de un clic hecho mientras se pedía el código
+  const pago = nroReferencia !== null && sinPagoOnline === null ? pagos[nroReferencia] : undefined
 
   return (
     <section className="space-y-4 rounded-lg border p-4">
@@ -121,7 +136,7 @@ export function PagoCuponInicial({ inscripcionId }: { inscripcionId: number | nu
         <h2 className="font-semibold">Pagá el cupón inicial</h2>
         {puedePagar && (
           <p className="text-sm text-muted-foreground print:hidden">
-            Pagalo online o imprimí el volante para pagarlo en las cajas de cobro.
+            {sinPagoOnline ?? "Pagalo online o imprimí el volante para pagarlo en las cajas de cobro."}
           </p>
         )}
       </div>
@@ -162,11 +177,14 @@ export function PagoCuponInicial({ inscripcionId }: { inscripcionId: number | nu
         nroReferencia !== null && (
           <div className="space-y-2 print:hidden">
             <div className="flex flex-wrap gap-2">
-              <BotonPagarOnline pago={pago} onClick={() => pagarOnline(nroReferencia, codigo)} />
+              {sinPagoOnline === null && (
+                <BotonPagarOnline pago={pago} onClick={() => pagarOnline(nroReferencia, codigo)} />
+              )}
               <Button variant="outline" asChild>
                 <Link href={`${MI_DEUDA}/volante/${nroReferencia}`} target="_blank" rel="noopener">
-                  <Printer className="h-4 w-4" />
+                  <Printer className="h-4 w-4" aria-hidden="true" />
                   Imprimir volante
+                  <span className="sr-only"> (se abre en otra pestaña)</span>
                 </Link>
               </Button>
             </div>

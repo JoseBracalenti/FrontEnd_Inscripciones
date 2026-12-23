@@ -103,8 +103,20 @@ describe("cuponInicial", () => {
     assert.equal(compararCuotas(cuota(1, { cuotaId: 2 }), cuota(1, { cuotaId: 9 })) < 0, true)
   })
 
-  test("sin cuotas no hay cupón", () => {
+  test("con el mismo número de cuota manda el primer vencimiento antes que el cuotaId", () => {
+    const vencePrimero = cuota(1, { cuotaId: 900, fechaVencimiento1: "2027-03-10" })
+    const venceDespues = cuota(1, { cuotaId: 100, fechaVencimiento1: "2027-04-10" })
+    assert.equal(cuponInicial([venceDespues, vencePrimero]), vencePrimero)
+    // Mismo número y mismo vencimiento: la de alta anterior (cuotaId menor)
+    const altaAnterior = cuota(1, { cuotaId: 100 })
+    const altaPosterior = cuota(1, { cuotaId: 900 })
+    assert.equal(cuponInicial([altaPosterior, altaAnterior]), altaAnterior)
+  })
+
+  test("sin cuotas (lista vacía o ausente) no hay cupón", () => {
     assert.equal(cuponInicial([]), null)
+    assert.equal(cuponInicial(null), null)
+    assert.equal(cuponInicial(undefined), null)
   })
 })
 
@@ -145,5 +157,37 @@ describe("estadoCuponInicial", () => {
       tipo: "en-tesoreria",
       cuota: sinReferencia,
     })
+  })
+
+  test("con la cuota 1 sin saldo, aunque no figure pagada, no hay cupón que pagar ni se ofrece la 2", () => {
+    const sinSaldo = cuota(1, { saldoRestante: 0, montoPagado: 25750 })
+    assert.deepEqual(estadoCuponInicial(estadoCuenta(inscripcion(42, [cuota(2), sinSaldo])), 42), {
+      tipo: "sin-saldo",
+      cuota: sinSaldo,
+    })
+  })
+
+  test("si la cuota 1 ya no debe, falte o no el número de referencia, no va a tesorería", () => {
+    const pagadaSinReferencia = cuota(1, { estado: "PAGADA", saldoRestante: 0, nroReferencia: null })
+    assert.equal(estadoCuponInicial(estadoCuenta(inscripcion(42, [pagadaSinReferencia, cuota(2)])), 42).tipo, "sin-saldo")
+    const sinCargoSinReferencia = cuota(1, { sinCargo: true, nroReferencia: null })
+    assert.equal(estadoCuponInicial(estadoCuenta(inscripcion(42, [sinCargoSinReferencia])), 42).tipo, "sin-saldo")
+  })
+
+  test("el cupón es la cuota 1 aunque venga después en la lista y esté en mora", () => {
+    const primera = cuota(1, { estado: "EN_MORA" })
+    const estado = estadoCuponInicial(estadoCuenta(inscripcion(42, [cuota(3), cuota(2), primera])), 42)
+    assert.deepEqual(estado, { tipo: "pagable", cuota: primera, nroReferencia: 9001 })
+  })
+
+  test("tolera un estado de cuenta incompleto: sin estado, sin id o sin la lista de inscripciones o de cuotas", () => {
+    assert.deepEqual(estadoCuponInicial(undefined, 42), { tipo: "no-disponible" })
+    assert.deepEqual(estadoCuponInicial(estadoCuenta(inscripcion(42, [cuota(1)])), undefined), { tipo: "no-disponible" })
+    const sinInscripciones = { ...estadoCuenta(), inscripciones: undefined } as unknown as EstadoCuentaResponse
+    assert.deepEqual(estadoCuponInicial(sinInscripciones, 42), { tipo: "no-disponible" })
+    const inscripcionesNull = { ...estadoCuenta(), inscripciones: null } as unknown as EstadoCuentaResponse
+    assert.deepEqual(estadoCuponInicial(inscripcionesNull, 42), { tipo: "no-disponible" })
+    const sinCuotas = { ...inscripcion(42, []), cuotas: undefined } as unknown as InscripcionDeudaDto
+    assert.deepEqual(estadoCuponInicial(estadoCuenta(sinCuotas), 42), { tipo: "no-disponible" })
   })
 })
