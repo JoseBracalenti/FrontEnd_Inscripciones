@@ -41,11 +41,13 @@ export function clearTokens(): void {
 /** JWT payload exp is in seconds. Treat as expired 1 minute before. */
 const EXPIRY_BUFFER_MS = 60 * 1000
 
-function decodeJwtPayload(token: string): { exp?: number } | null {
+function decodeJwtPayload(token: string): { exp?: number; personaId?: unknown } | null {
   try {
     const parts = token.split(".")
     if (parts.length !== 3) return null
-    const payload = JSON.parse(atob(parts[1]))
+    // JWT usa base64url: hay que volver a base64 estándar y completar el relleno antes de atob
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/")
+    const payload = JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")))
     return payload
   } catch {
     return null
@@ -58,6 +60,17 @@ export function isTokenExpired(token: string | null): boolean {
   if (!payload || payload.exp == null) return true
   const expMs = payload.exp * 1000
   return Date.now() >= expMs - EXPIRY_BUFFER_MS
+}
+
+/**
+ * Claim `personaId` del token: el id de persona del alumno, con el que el módulo de deuda lo identifica. Solo sirve
+ * para saber qué pedir: la autorización la valida el servidor, no este valor. Null si la cuenta no tiene ficha de
+ * alumno vinculada o si el token se emitió antes de que Servicio_Autenticacion agregara el claim.
+ */
+export function getPersonaId(token: string | null): number | null {
+  if (!token) return null
+  const payload = decodeJwtPayload(token)
+  return typeof payload?.personaId === "number" ? payload.personaId : null
 }
 
 export function getTokenExpiration(token: string | null): number | null {

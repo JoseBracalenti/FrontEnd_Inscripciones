@@ -116,6 +116,8 @@ export class ApiClient {
           try {
             const errBody = JSON.parse(text)
             if (errBody?.message) message = errBody.message
+            // Servicio_GestionDeuda responde los errores como {mensaje, status}
+            else if (errBody?.mensaje) message = errBody.mensaje
             else if (errBody?.error) message = errBody.error
           } catch {
             // Para 429 el cuerpo puede ser HTML/vacío de un proxy: no usarlo como mensaje
