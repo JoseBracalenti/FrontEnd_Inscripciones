@@ -54,12 +54,30 @@ function decodeJwtPayload(token: string): { exp?: number; personaId?: unknown } 
   }
 }
 
-export function isTokenExpired(token: string | null): boolean {
+export function isTokenExpired(token: string | null, now: number = Date.now()): boolean {
   if (!token) return true
   const payload = decodeJwtPayload(token)
   if (!payload || payload.exp == null) return true
   const expMs = payload.exp * 1000
-  return Date.now() >= expMs - EXPIRY_BUFFER_MS
+  return now >= expMs - EXPIRY_BUFFER_MS
+}
+
+export type SesionGuardada = "sin-sesion" | "vigente" | "renovar"
+
+/**
+ * Qué hacer con los tokens guardados al abrir la app (una pestaña nueva o una recarga). El access token dura 15 minutos
+ * y la renovación automática corre cada 14 y solo si ya venció, así que se lo puede encontrar vencido con la sesión
+ * todavía viva: entonces hay que renovarlo con el refresh token, no cerrar la sesión, que comparten todas las pestañas.
+ * Si el refresh token también venció no hay nada que renovar.
+ */
+export function sesionGuardada(
+  accessToken: string | null,
+  refreshToken: string | null,
+  now: number = Date.now()
+): SesionGuardada {
+  if (!accessToken) return "sin-sesion"
+  if (!isTokenExpired(accessToken, now)) return "vigente"
+  return refreshToken && !isTokenExpired(refreshToken, now) ? "renovar" : "sin-sesion"
 }
 
 /**

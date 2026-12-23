@@ -29,12 +29,13 @@ import {
 } from "lucide-react"
 import Link from "next/link"
 import Image from "next/image"
+import { PagoCuponInicial } from "@/components/pago-cupon-inicial"
 import { useUserAuth } from "@/contexts/user-auth-context"
 import { inscripcionesService } from "@/lib/services/inscripciones.service"
 import { ApiError } from "@/lib/api-client"
 import { esCuotasPendientes } from "@/lib/inscripciones.types"
 import { calcularEdad } from "@/lib/edad"
-import { enumerar, formatFecha } from "@/lib/utils/formato"
+import { enumerar, formatFecha, formatPesos } from "@/lib/utils/formato"
 import type { CursoDisponibleDto, DivisionHorarioDto } from "@/lib/inscripciones.types"
 
 const STEPS = [
@@ -51,14 +52,10 @@ const STEPS = [
 const ANIO_ACTUAL = new Date().getFullYear()
 const ANIOS_OFERTA = [ANIO_ACTUAL, ANIO_ACTUAL + 1]
 
-function formatPesos(n: number | null | undefined): string {
-  if (n == null || Number.isNaN(n)) return "A confirmar en administración"
-  return new Intl.NumberFormat("es-AR", {
-    style: "currency",
-    currency: "ARS",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(n)
+/** Importe de la oferta en pesos; si el curso no lo tiene cargado, lo confirma tesorería (la oficina del pago). */
+function formatMonto(n: number | null | undefined): string {
+  if (n == null || Number.isNaN(n)) return "A confirmar en tesorería del Liceo"
+  return formatPesos(n)
 }
 
 // La API ya filtra por edad (con su propia regla de fecha de referencia): acá no se repite,
@@ -82,6 +79,8 @@ export default function InscribirsePage() {
   const [inscriptionComplete, setInscriptionComplete] = useState(false)
   const [inscriptionNumber, setInscriptionNumber] = useState("")
   const [cuotasPendientes, setCuotasPendientes] = useState(false)
+  // Con este id el estado de cuenta agrupa las cuotas de la inscripción (inscripcionId = iduInscripcionPublic)
+  const [inscripcionDeudaId, setInscripcionDeudaId] = useState<number | null>(null)
   const [formData, setFormData] = useState({
     curso: "" as number | "",
     cursoNombre: "",
@@ -236,6 +235,7 @@ export default function InscribirsePage() {
         setCuotasPendientes(true)
       } else {
         setInscriptionNumber(String(res.iduInscripcionPublic ?? res.idInscripcionAcademica))
+        setInscripcionDeudaId(res.iduInscripcionPublic ?? null)
       }
       setInscriptionComplete(true)
     } catch (err) {
@@ -406,12 +406,12 @@ export default function InscribirsePage() {
                   {formData.metodoPago === "cuotas" && cuotaMensual != null && (
                     <div className="flex justify-between text-sm">
                       <span className="text-muted-foreground">Cuota mensual</span>
-                      <span className="font-medium">{formatPesos(cuotaMensual)}</span>
+                      <span className="font-medium">{formatMonto(cuotaMensual)}</span>
                     </div>
                   )}
                   <div className="flex justify-between text-sm font-medium">
                     <span>Total</span>
-                    <span className="text-primary">{formatPesos(montoMatricula)}</span>
+                    <span className="text-primary">{formatMonto(montoMatricula)}</span>
                   </div>
                 </div>
 
@@ -420,8 +420,14 @@ export default function InscribirsePage() {
                     <Info className="h-4 w-4" />
                     <AlertTitle>Las cuotas se generan después</AlertTitle>
                     <AlertDescription className="text-sm">
-                      Tu inscripción quedó registrada, pero las cuotas todavía no se generaron. El Liceo las genera
-                      después y recién ahí vas a tener el cupón para pagar. No tenés que volver a inscribirte.
+                      <p>
+                        Tu inscripción quedó registrada, pero las cuotas todavía no se generaron. Cuando el Liceo las
+                        genere, vas a poder pagar el cupón online o imprimir el volante desde{" "}
+                        <Link href="/estudiante/deuda" className="font-medium text-primary underline-offset-4 hover:underline">
+                          Mi deuda
+                        </Link>
+                        . No tenés que volver a inscribirte.
+                      </p>
                     </AlertDescription>
                   </Alert>
                 )}
@@ -432,11 +438,14 @@ export default function InscribirsePage() {
                   <AlertTitle className="text-amber-800">Próximos pasos</AlertTitle>
                   <AlertDescription className="text-amber-700 text-sm">
                     Tu inscripción está en estado <strong>RESERVADA</strong>: ya tenés tu lugar en el curso y la
-                    reserva no vence. Se confirma cuando se acredita el pago del cupón inicial, que es la primera
-                    cuota ({formData.metodoPago === "contado" ? "en contado, el total" : "la primera de las diez"}).
-                    Si tenés dudas sobre el pago, consultá en la secretaría del Liceo.
+                    reserva no vence. Se confirma con el pago del cupón inicial, que es la primera cuota
+                    ({formData.metodoPago === "contado" ? "en contado, el total" : "la primera de las diez"}).
+                    Aunque lo pagues online, queda confirmada recién cuando se registra el pago. Si tenés dudas sobre
+                    el pago, consultá en tesorería del Liceo.
                   </AlertDescription>
                 </Alert>
+
+                {!cuotasPendientes && <PagoCuponInicial inscripcionId={inscripcionDeudaId} />}
 
                 <div className="space-y-2 print:hidden">
                   <Button variant="outline" className="w-full bg-transparent" onClick={() => window.print()}>
@@ -761,7 +770,7 @@ export default function InscribirsePage() {
                                           </p>
                                           {course.montoMatricula != null && (
                                             <p className="text-sm font-medium text-primary mt-1">
-                                              {formatPesos(course.montoMatricula)}
+                                              {formatMonto(course.montoMatricula)}
                                             </p>
                                           )}
                                         </div>
@@ -852,7 +861,7 @@ export default function InscribirsePage() {
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-muted-foreground">Matrícula (año)</span>
-                      <span className="font-medium">{formatPesos(montoMatricula)}</span>
+                      <span className="font-medium">{formatMonto(montoMatricula)}</span>
                     </div>
                   </div>
 
@@ -882,7 +891,7 @@ export default function InscribirsePage() {
                           </p>
                           {montoMatricula != null && (
                             <p className="text-sm font-medium text-primary mt-1">
-                              Total: {formatPesos(montoMatricula)}
+                              Total: {formatMonto(montoMatricula)}
                             </p>
                           )}
                         </div>
@@ -910,7 +919,7 @@ export default function InscribirsePage() {
                           </p>
                           {cuotaMensual != null && (
                             <p className="text-sm font-medium text-primary mt-1">
-                              {formatPesos(cuotaMensual)} por mes · Total: {formatPesos(montoMatricula ?? undefined)}
+                              {formatMonto(cuotaMensual)} por mes · Total: {formatMonto(montoMatricula)}
                             </p>
                           )}
                         </div>
@@ -943,7 +952,8 @@ export default function InscribirsePage() {
                     <Info className="h-4 w-4" />
                     <AlertTitle>Revisá los datos antes de confirmar</AlertTitle>
                     <AlertDescription>
-                      Al confirmar vas a ver el número de inscripción y vas a poder imprimir el comprobante.
+                      Al confirmar vas a ver el número de inscripción, vas a poder imprimir el comprobante y pagar
+                      el cupón inicial.
                     </AlertDescription>
                   </Alert>
 
@@ -1031,12 +1041,12 @@ export default function InscribirsePage() {
                       {formData.metodoPago === "cuotas" && cuotaMensual != null && (
                         <div className="flex justify-between text-sm">
                           <span className="text-muted-foreground">Cuota mensual (10 pagos)</span>
-                          <span className="font-medium">{formatPesos(cuotaMensual)}</span>
+                          <span className="font-medium">{formatMonto(cuotaMensual)}</span>
                         </div>
                       )}
                       <div className="flex justify-between text-lg">
                         <span className="font-medium">Total</span>
-                        <span className="font-bold text-primary">{formatPesos(montoMatricula)}</span>
+                        <span className="font-bold text-primary">{formatMonto(montoMatricula)}</span>
                       </div>
                     </div>
                   </div>
