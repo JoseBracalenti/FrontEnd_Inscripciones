@@ -12,7 +12,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { User, LogOut, BookOpen, History } from "lucide-react"
+import { User, LogOut, BookOpen, History, Wallet } from "lucide-react"
 import { useUserAuth } from "@/contexts/user-auth-context"
 import { Loader2 } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -46,11 +46,12 @@ export default function EstudianteLayout({ children }: { children: React.ReactNo
   }
 
   const isHistoria = pathname === "/estudiante/historia"
-  const isDashboard = pathname === "/estudiante" || (pathname.startsWith("/estudiante/") && !isHistoria)
+  const isDeuda = pathname === "/estudiante/deuda" || pathname.startsWith("/estudiante/deuda/")
+  const isDashboard = pathname === "/estudiante" || (pathname.startsWith("/estudiante/") && !isHistoria && !isDeuda)
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-50 border-b bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/60">
+      <header className="sticky top-0 z-50 border-b bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/60 print:hidden">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <Link href="/" className="flex items-center gap-3">
@@ -109,10 +110,10 @@ export default function EstudianteLayout({ children }: { children: React.ReactNo
             </DropdownMenu>
           </nav>
         </div>
-        {/* Secondary nav: Mis cursos / Mi historia académica */}
+        {/* Secondary nav: Mis cursos / Mi historia académica / Mi deuda */}
         <div className="border-t border-border/50 bg-muted/30">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <nav className="flex gap-1 py-2">
+            <nav className="flex flex-wrap gap-1 py-2">
               <Link
                 href="/estudiante"
                 className={cn(
@@ -137,11 +138,23 @@ export default function EstudianteLayout({ children }: { children: React.ReactNo
                 <History className="mr-2 inline h-4 w-4" />
                 Mi historia académica
               </Link>
+              <Link
+                href="/estudiante/deuda"
+                className={cn(
+                  "rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                  isDeuda
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                )}
+              >
+                <Wallet className="mr-2 inline h-4 w-4" />
+                Mi deuda
+              </Link>
             </nav>
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">{children}</main>
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 print:max-w-none print:p-0">{children}</main>
     </div>
   )
 }
