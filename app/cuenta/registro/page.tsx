@@ -29,6 +29,9 @@ const TIPO_DOC_OPTIONS = [
   { value: "Otro", label: "Otro" },
 ]
 
+// El backend lo exige (C-12, DatosAlumnoDto: @NotBlank @Email): acá se frena antes el error de tipeo más común
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
 export default function UserRegisterPage() {
   const router = useRouter()
   const { register } = useUserAuth()
@@ -104,8 +107,14 @@ export default function UserRegisterPage() {
       return
     }
     const username = formData.username.trim()
-    if (!username || username.length > 50) {
-      setError("El usuario debe tener entre 1 y 50 caracteres")
+    if (username.length < 3 || username.length > 50) {
+      setError("El usuario debe tener entre 3 y 50 caracteres")
+      setIsLoading(false)
+      return
+    }
+    const email = formData.email.trim()
+    if (!EMAIL_REGEX.test(email)) {
+      setError(email ? "El email no es válido" : "El email es obligatorio")
       setIsLoading(false)
       return
     }
@@ -140,11 +149,11 @@ export default function UserRegisterPage() {
       numeroDocumento: formData.numeroDocumento.trim(),
       domicilio: formData.domicilio.trim(),
       localidad: formData.localidad.trim(),
+      email,
       fechaNacimiento: formData.fechaNacimiento,
       sexo: formData.sexo,
       ...(formData.tipoDocumento && formData.tipoDocumento !== OPTIONAL && { tipoDocumento: formData.tipoDocumento }),
       ...(formData.telefono.trim() && { telefono: formData.telefono.trim() }),
-      ...(formData.email.trim() && { email: formData.email.trim() }),
       ...(formData.escuela.trim() && { escuela: formData.escuela.trim() }),
       ...(formData.nivelEscolar.trim() && { nivelEscolar: formData.nivelEscolar.trim() }),
       ...(formData.poseeCud && { poseeCud: true }),
@@ -248,7 +257,7 @@ export default function UserRegisterPage() {
                       required
                       disabled={isLoading || success}
                     />
-                    <p className="text-xs text-muted-foreground">Lo usarás para iniciar sesión (1 a 50 caracteres)</p>
+                    <p className="text-xs text-muted-foreground">Lo usarás para iniciar sesión (3 a 50 caracteres)</p>
                   </div>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
@@ -410,13 +419,15 @@ export default function UserRegisterPage() {
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="email">Email</Label>
+                      <Label htmlFor="email">Email *</Label>
                       <Input
                         id="email"
                         type="email"
                         placeholder="tu@email.com"
                         value={formData.email}
                         onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
+                        maxLength={255}
+                        required
                         disabled={isLoading || success}
                       />
                     </div>

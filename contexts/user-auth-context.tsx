@@ -53,7 +53,7 @@ export interface RegisterData {
   domicilio: string
   localidad: string
   telefono?: string
-  email?: string
+  email: string
   fechaNacimiento: string
   sexo: string
   escuela?: string
@@ -124,7 +124,8 @@ function perfilAlumnoToUserProfile(authId: string, perfil: PerfilAlumnoResponse)
     tutorRelacion: r?.parentesco ?? undefined,
     tutorTelefono: r?.telefono ?? undefined,
     tutorEmail: r?.email ?? undefined,
-    existiaEnSistema: perfil.existedPreviously === true,
+    // El perfil no lo informa: solo el alta (AlumnoResponse.existedPreviously), que lo marca en register()
+    existiaEnSistema: false,
     createdAt: new Date().toISOString(),
   }
 }
@@ -232,11 +233,11 @@ export function UserAuthProvider({ children }: { children: React.ReactNode }) {
       numeroDocumento: data.numeroDocumento,
       domicilio: data.domicilio,
       localidad: data.localidad,
+      email: data.email,
       fechaNacimiento: data.fechaNacimiento,
       sexo: data.sexo,
       ...(data.tipoDocumento && { tipoDocumento: data.tipoDocumento }),
       ...(data.telefono != null && data.telefono !== "" && { telefono: data.telefono }),
-      ...(data.email != null && data.email !== "" && { email: data.email }),
       ...(data.escuela != null && data.escuela !== "" && { escuela: data.escuela }),
       ...(data.nivelEscolar != null && data.nivelEscolar !== "" && { nivelEscolar: data.nivelEscolar }),
       ...(data.poseeCud != null && { poseeCud: data.poseeCud }),
