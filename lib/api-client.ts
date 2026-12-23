@@ -8,6 +8,17 @@ function getBaseUrl(): string {
   return process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080"
 }
 
+/** Error de una respuesta no exitosa: conserva el status para quien necesite distinguir, por ejemplo, un 404. */
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = "ApiError"
+    this.status = status
+  }
+}
+
 export interface RequestOptions {
   body?: unknown
   skipAuth?: boolean
@@ -114,7 +125,7 @@ export class ApiClient {
       } catch {
         // keep default message
       }
-      throw new Error(message)
+      throw new ApiError(message, res.status)
     }
 
     const contentType = res.headers.get("content-type")

@@ -16,7 +16,6 @@ import {
   ArrowLeft, 
   ArrowRight, 
   Check, 
-  Download, 
   Printer, 
   Home, 
   Clock, 
@@ -32,6 +31,8 @@ import Link from "next/link"
 import Image from "next/image"
 import { useUserAuth } from "@/contexts/user-auth-context"
 import { inscripcionesService } from "@/lib/services/inscripciones.service"
+import { ApiError } from "@/lib/api-client"
+import { esCuotasPendientes } from "@/lib/inscripciones.types"
 import type { CursoDisponibleDto, DivisionHorarioDto } from "@/lib/inscripciones.types"
 
 const STEPS = [
@@ -43,11 +44,38 @@ const STEPS = [
   { id: 6, name: "Confirmación" },
 ]
 
-const ANIO = new Date().getFullYear()
+// Se pide la oferta del año en curso y la del siguiente: la inscripción al ciclo siguiente abre antes de que
+// termine el año (por ejemplo, en diciembre ya se inscribe para el ciclo que empieza en marzo).
+const ANIO_ACTUAL = new Date().getFullYear()
+const ANIOS_OFERTA = [ANIO_ACTUAL, ANIO_ACTUAL + 1]
 
 function formatPesos(n: number | null | undefined): string {
   if (n == null || Number.isNaN(n)) return "A confirmar en administración"
-  return new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 }).format(n)
+  return new Intl.NumberFormat("es-AR", {
+    style: "currency",
+    currency: "ARS",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(n)
+}
+
+// La API ya filtra por edad (con su propia regla de fecha de referencia): acá no se repite,
+// porque con edadMinima/edadMaxima null ("sin límite") la comparación ocultaba el curso.
+// Solo se exige al menos una división con cupo; cupo null = sin límite, como en el backend.
+const tieneCupo = (d: DivisionHorarioDto) => d.cupo == null || d.cupo > d.cantidadInscriptos
+const conCupo = (cursos: CursoDisponibleDto[] | undefined) => (cursos ?? []).filter((c) => c.divisiones.some(tieneCupo))
+
+function rangoEdad(c: CursoDisponibleDto): string {
+  if (c.edadMinima == null && c.edadMaxima == null) return "Sin límite de edad"
+  if (c.edadMaxima == null) return `Desde ${c.edadMinima} años`
+  if (c.edadMinima == null) return `Hasta ${c.edadMaxima} años`
+  return `${c.edadMinima}–${c.edadMaxima} años`
+}
+
+/** "DNI", "DNI y teléfono", "nombre, DNI y teléfono" */
+function enumerar(items: string[]): string {
+  if (items.length <= 1) return items.join("")
+  return `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`
 }
 
 export default function InscribirsePage() {
@@ -57,6 +85,7 @@ export default function InscribirsePage() {
   const [currentStep, setCurrentStep] = useState(1)
   const [inscriptionComplete, setInscriptionComplete] = useState(false)
   const [inscriptionNumber, setInscriptionNumber] = useState("")
+  const [cuotasPendientes, setCuotasPendientes] = useState(false)
   const [formData, setFormData] = useState({
     curso: "" as number | "",
     cursoNombre: "",
@@ -68,7 +97,8 @@ export default function InscribirsePage() {
   })
 
   const [edad, setEdad] = useState<number | null>(null)
-  const [cursosDisponibles, setCursosDisponibles] = useState<CursoDisponibleDto[]>([])
+  const [cursosPorAnio, setCursosPorAnio] = useState<Record<number, CursoDisponibleDto[]>>({})
+  const [anio, setAnio] = useState<number | null>(null)
   const [cursosLoading, setCursosLoading] = useState(false)
   const [cursosError, setCursosError] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -88,26 +118,44 @@ export default function InscribirsePage() {
     }
   }, [user])
 
-  // Fetch available courses when user and age are ready
+  // Fetch available courses (año en curso y siguiente) when user and age are ready
   useEffect(() => {
     if (!user || edad === null) return
     setCursosLoading(true)
     setCursosError(null)
-    inscripcionesService
-      .getCursosDisponibles(ANIO)
-      .then(setCursosDisponibles)
-      .catch((err) => setCursosError(err instanceof Error ? err.message : "Error al cargar cursos"))
+    Promise.allSettled(ANIOS_OFERTA.map((a) => inscripcionesService.getCursosDisponibles(a)))
+      .then((resultados) => {
+        const porAnio: Record<number, CursoDisponibleDto[]> = {}
+        let error: string | null = null
+        resultados.forEach((r, i) => {
+          if (r.status === "fulfilled") {
+            porAnio[ANIOS_OFERTA[i]] = r.value
+          } else if (!(r.reason instanceof ApiError && r.reason.status === 404)) {
+            // 404 = no hay ciclo lectivo cargado para ese año: no tiene oferta, no es un error
+            error ??= r.reason instanceof Error ? r.reason.message : "Error al cargar cursos"
+          }
+        })
+        const conOferta = ANIOS_OFERTA.filter((a) => conCupo(porAnio[a]).length > 0)
+        setCursosPorAnio(porAnio)
+        // Si se vuelve a pedir (por ejemplo, al refrescar la sesión) se respeta el año ya elegido
+        setAnio((prev) => (prev != null && conOferta.includes(prev) ? prev : conOferta[0] ?? null))
+        // El error solo se muestra si no quedó ningún año para ofrecer
+        setCursosError(conOferta.length === 0 ? error : null)
+      })
       .finally(() => setCursosLoading(false))
   }, [user, edad])
 
-  // La API ya filtra por edad (con su propia regla de fecha de referencia): acá no se repite,
-  // porque con edadMinima/edadMaxima null ("sin límite") la comparación ocultaba el curso.
-  // Solo se exige al menos una división con cupo; cupo null = sin límite, como en el backend.
-  const tieneCupo = (d: DivisionHorarioDto) => d.cupo == null || d.cupo > d.cantidadInscriptos
-  const availableCourses = cursosDisponibles.filter((c) => {
-    if (edad === null) return false
-    return c.divisiones.some(tieneCupo)
-  })
+  const aniosConOferta = ANIOS_OFERTA.filter((a) => conCupo(cursosPorAnio[a]).length > 0)
+  const cursosDisponibles = anio != null ? cursosPorAnio[anio] ?? [] : []
+  const availableCourses = edad === null ? [] : conCupo(cursosDisponibles)
+
+  // El backend no exige datos del responsable para matricular: lo que falte se avisa, pero no traba el asistente
+  const datosTutorFaltantes = [
+    !user?.tutorNombre && "nombre",
+    !user?.tutorApellido && "apellido",
+    !user?.tutorDni && "DNI",
+    !user?.tutorTelefono && "teléfono",
+  ].filter((d): d is string => !!d)
 
   // Divisions for selected course with available spots
   const selectedCourse = formData.curso !== "" ? cursosDisponibles.find((c) => c.id === formData.curso) : null
@@ -145,6 +193,19 @@ export default function InscribirsePage() {
     }
   }
 
+  const handleAnioSelect = (nuevoAnio: number) => {
+    if (nuevoAnio === anio) return
+    setAnio(nuevoAnio)
+    setFormData((prev) => ({
+      ...prev,
+      curso: "",
+      cursoNombre: "",
+      idDivisionHorario: null,
+      divisionNombre: "",
+      horario: "",
+    }))
+  }
+
   const handleCourseSelect = (courseId: number) => {
     const course = cursosDisponibles.find((c) => c.id === courseId)
     setFormData((prev) => ({
@@ -176,7 +237,13 @@ export default function InscribirsePage() {
         idDivisionHorario: formData.idDivisionHorario,
         tipoPago,
       })
-      setInscriptionNumber(String(res.iduInscripcionPublic ?? res.idInscripcionAcademica))
+      if (esCuotasPendientes(res)) {
+        // 201 de «cuotas pendientes»: la inscripción quedó hecha, pero deuda no generó las cuotas todavía
+        setInscriptionNumber(String(res.inscripcionId))
+        setCuotasPendientes(true)
+      } else {
+        setInscriptionNumber(String(res.iduInscripcionPublic ?? res.idInscripcionAcademica))
+      }
       setInscriptionComplete(true)
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : "Error al confirmar la inscripción")
@@ -190,12 +257,8 @@ export default function InscribirsePage() {
       case 1:
         return true
       case 2:
-        return (
-          !!user?.tutorNombre &&
-          !!user?.tutorApellido &&
-          !!user?.tutorDni &&
-          !!user?.tutorTelefono
-        )
+        // Solo lectura: si falta algún dato se avisa en el paso (datosTutorFaltantes), pero no bloquea
+        return true
       case 3:
         return formData.curso !== ""
       case 4:
@@ -329,6 +392,10 @@ export default function InscribirsePage() {
                   </div>
                   <Separator />
                   <div className="flex justify-between text-sm">
+                    <span className="text-muted-foreground">Año lectivo</span>
+                    <span className="font-medium">{anio}</span>
+                  </div>
+                  <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Curso</span>
                     <span className="font-medium">{formData.cursoNombre}</span>
                   </div>
@@ -355,28 +422,40 @@ export default function InscribirsePage() {
                   </div>
                 </div>
 
+                {cuotasPendientes && (
+                  <Alert>
+                    <Info className="h-4 w-4" />
+                    <AlertTitle>Las cuotas se generan después</AlertTitle>
+                    <AlertDescription className="text-sm">
+                      Tu inscripción quedó registrada, pero las cuotas todavía no se generaron. El Liceo las genera
+                      después y recién ahí vas a tener el cupón para pagar. No tenés que volver a inscribirte.
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+                {/* P-01 y P-03 (ADR-001): la reserva no vence y el pago del cupón inicial la confirma, sin documentación */}
                 <Alert className="border-amber-200 bg-amber-50">
                   <AlertCircle className="h-4 w-4 text-amber-600" />
                   <AlertTitle className="text-amber-800">Próximos pasos</AlertTitle>
                   <AlertDescription className="text-amber-700 text-sm">
-                    Tu inscripción está en estado <strong>RESERVADA</strong>. Para confirmarla, debés 
-                    acercarte a las oficinas del Liceo Municipal con la documentación requerida dentro 
-                    de los próximos 5 días hábiles.
+                    Tu inscripción está en estado <strong>RESERVADA</strong>: ya tenés tu lugar en el curso y la
+                    reserva no vence. Se confirma cuando se acredita el pago del cupón inicial, que es la primera
+                    cuota ({formData.metodoPago === "contado" ? "en contado, el total" : "la primera de las diez"}).
+                    Si tenés dudas sobre el pago, consultá en la secretaría del Liceo.
                   </AlertDescription>
                 </Alert>
 
-                <div className="flex flex-col gap-3 sm:flex-row">
-                  <Button variant="outline" className="flex-1 bg-transparent">
-                    <Download className="mr-2 h-4 w-4" />
-                    Descargar Comprobante
-                  </Button>
-                  <Button variant="outline" className="flex-1 bg-transparent">
+                <div className="space-y-2 print:hidden">
+                  <Button variant="outline" className="w-full bg-transparent" onClick={() => window.print()}>
                     <Printer className="mr-2 h-4 w-4" />
-                    Imprimir
+                    Imprimir comprobante
                   </Button>
+                  <p className="text-center text-xs text-muted-foreground">
+                    Para guardar una copia, elegí «Guardar como PDF» en la ventana de impresión.
+                  </p>
                 </div>
 
-                <Link href="/" className="block">
+                <Link href="/" className="block print:hidden">
                   <Button variant="ghost" className="w-full">
                     <Home className="mr-2 h-4 w-4" />
                     Volver al inicio
@@ -489,7 +568,7 @@ export default function InscribirsePage() {
               </CardTitle>
               <CardDescription>
                 {currentStep === 1 && "Revisá que tus datos sean correctos antes de continuar"}
-                {currentStep === 2 && "Completá los datos del tutor o responsable legal (requerido para menores)"}
+                {currentStep === 2 && "Revisá los datos del tutor o responsable legal (requerido para menores)"}
                 {currentStep === 3 && "Seleccioná el curso según tu edad"}
                 {currentStep === 4 && "Elegí la división y el horario que mejor se adapte a tu disponibilidad"}
                 {currentStep === 5 && "Seleccioná cómo querés realizar el pago"}
@@ -562,13 +641,24 @@ export default function InscribirsePage() {
               {/* Step 2: Tutor Data (for minors) — read-only from perfil */}
               {currentStep === 2 && (
                 <div className="space-y-6">
-                  <Alert className="border-amber-200 bg-amber-50">
-                    <AlertCircle className="h-4 w-4 text-amber-600" />
-                    <AlertTitle className="text-amber-800">Datos del tutor o responsable</AlertTitle>
-                    <AlertDescription className="text-amber-700 text-sm">
-                      Verificá los datos del tutor o responsable legal. Si necesitás modificarlos, hacelo desde tu perfil o contactando a la administración del Liceo.
-                    </AlertDescription>
-                  </Alert>
+                  {datosTutorFaltantes.length > 0 ? (
+                    <Alert className="border-amber-200 bg-amber-50">
+                      <AlertCircle className="h-4 w-4 text-amber-600" />
+                      <AlertTitle className="text-amber-800">Faltan datos del tutor o responsable</AlertTitle>
+                      <AlertDescription className="text-amber-700 text-sm">
+                        No tenemos cargado: {enumerar(datosTutorFaltantes)}. Podés seguir con la inscripción igual;
+                        para completarlos, tu responsable tiene que pedírselo a la secretaría del Liceo.
+                      </AlertDescription>
+                    </Alert>
+                  ) : (
+                    <Alert className="border-amber-200 bg-amber-50">
+                      <AlertCircle className="h-4 w-4 text-amber-600" />
+                      <AlertTitle className="text-amber-800">Datos del tutor o responsable</AlertTitle>
+                      <AlertDescription className="text-amber-700 text-sm">
+                        Verificá los datos del tutor o responsable legal. Si hay que corregir alguno, pedíselo a la secretaría del Liceo.
+                      </AlertDescription>
+                    </Alert>
+                  )}
 
                   <div className="space-y-4">
                     <h3 className="font-medium">Tutor/Responsable</h3>
@@ -619,13 +709,34 @@ export default function InscribirsePage() {
                     <Alert variant="destructive">
                       <AlertCircle className="h-4 w-4" />
                       <AlertDescription>
-                        No hay cursos disponibles para tu edad ({edad} años) o todos los cupos están completos.
+                        No hay cursos disponibles para tu edad ({edad} años) en {enumerar(ANIOS_OFERTA.map(String))}, o
+                        todos los cupos están completos.
                       </AlertDescription>
                     </Alert>
                   ) : (
                     <>
+                      {aniosConOferta.length > 1 && (
+                        <div className="space-y-2">
+                          <Label>Año lectivo</Label>
+                          <p className="text-xs text-muted-foreground">
+                            Hay cursos abiertos para {enumerar(aniosConOferta.map(String))}. Elegí a qué año te inscribís.
+                          </p>
+                          <div className="flex gap-2">
+                            {aniosConOferta.map((a) => (
+                              <Button
+                                key={a}
+                                type="button"
+                                variant={anio === a ? "default" : "outline"}
+                                onClick={() => handleAnioSelect(a)}
+                              >
+                                {a}
+                              </Button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       <p className="text-sm text-muted-foreground">
-                        Año lectivo {ANIO}. Seleccioná un curso (para tu edad: {edad} años).
+                        Año lectivo {anio}. Seleccioná un curso (para tu edad: {edad} años).
                       </p>
                       {Array.from(new Set(availableCourses.map((c) => c.carreraNombre))).map((carrera) => (
                         <div key={carrera} className="space-y-3">
@@ -648,7 +759,7 @@ export default function InscribirsePage() {
                                         <div>
                                           <h4 className="font-medium">{course.descripcion}</h4>
                                           <p className="text-xs text-muted-foreground">
-                                            {course.edadMinima}–{course.edadMaxima} años · {totalCupos}{" "}
+                                            {rangoEdad(course)} · {totalCupos}{" "}
                                             división{totalCupos !== 1 ? "es" : ""} con cupo
                                           </p>
                                           {course.montoMatricula != null && (
@@ -835,7 +946,7 @@ export default function InscribirsePage() {
                     <Info className="h-4 w-4" />
                     <AlertTitle>Revisá los datos antes de confirmar</AlertTitle>
                     <AlertDescription>
-                      Una vez confirmada la inscripción, recibirás un comprobante por email.
+                      Al confirmar vas a ver el número de inscripción y vas a poder imprimir el comprobante.
                     </AlertDescription>
                   </Alert>
 
@@ -872,7 +983,7 @@ export default function InscribirsePage() {
                           </div>
                           <div>
                             <span className="text-muted-foreground">DNI: </span>
-                            <span className="font-medium">{user.tutorDni}</span>
+                            <span className="font-medium">{user.tutorDni || "Sin cargar"}</span>
                           </div>
                           <div>
                             <span className="text-muted-foreground">Relación: </span>
@@ -880,7 +991,7 @@ export default function InscribirsePage() {
                           </div>
                           <div>
                             <span className="text-muted-foreground">Teléfono: </span>
-                            <span className="font-medium">{user.tutorTelefono}</span>
+                            <span className="font-medium">{user.tutorTelefono || "Sin cargar"}</span>
                           </div>
                         </div>
                       </div>
@@ -889,6 +1000,10 @@ export default function InscribirsePage() {
                     <div className="rounded-lg border p-4 space-y-3">
                       <h3 className="font-medium">Curso Seleccionado</h3>
                       <div className="grid gap-2 text-sm sm:grid-cols-2">
+                        <div>
+                          <span className="text-muted-foreground">Año lectivo: </span>
+                          <span className="font-medium">{anio}</span>
+                        </div>
                         <div>
                           <span className="text-muted-foreground">Curso: </span>
                           <span className="font-medium">{formData.cursoNombre}</span>
