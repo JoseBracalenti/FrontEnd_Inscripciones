@@ -82,11 +82,17 @@ export interface DatosAlumnoDto {
   ocupacion?: string | null
 }
 
+/**
+ * Responsable del alumno (PUF-123). Qué campos son obligatorios depende de la edad del alumno y no se ve en el tipo:
+ * las reglas están en lib/registro.ts, copiadas de AlumnoFichaSupport#validarResponsableRegistro.
+ */
 export interface DatosResponsableDto {
   nombre: string
   apellido: string
   tipoDocumento?: string | null
   numeroDocumento?: string | null
+  /** "aaaa-mm-dd". Obligatoria para el tutor de un menor, como dato de contacto: no se controla su edad. */
+  fechaNacimiento?: string | null
   parentesco?: string | null
   domicilio?: string | null
   localidad?: string | null
@@ -100,6 +106,7 @@ export interface AltaAlumnoRequest {
   alumno: DatosAlumnoDto
   username: string
   password: string
+  /** Obligatorio si el alumno es menor (su padre, madre o tutor); si es mayor, su contacto de emergencia, opcional */
   responsable?: DatosResponsableDto
 }
 
@@ -132,6 +139,8 @@ export interface ResponsablePerfilDto {
   apellido: string
   tipoDocumento?: string | null
   numeroDocumento?: string | null
+  /** Solo la completa la ficha administrativa (vive en la persona pública del responsable): en el perfil viene null */
+  fechaNacimiento?: string | null
   parentesco?: string | null
   domicilio?: string | null
   localidad?: string | null

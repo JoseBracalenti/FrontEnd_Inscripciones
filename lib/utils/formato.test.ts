@@ -1,6 +1,6 @@
 import { describe, test } from "node:test"
 import assert from "node:assert/strict"
-import { formatFecha, formatPesos } from "./formato.ts"
+import { enumerar, formatFecha, formatPesos } from "./formato.ts"
 
 describe("formatPesos", () => {
   test("separador de miles y 2 decimales es-AR", () => {
@@ -27,5 +27,14 @@ describe("formatFecha", () => {
     assert.equal(formatFecha(null), "—")
     assert.equal(formatFecha(""), "—")
     assert.equal(formatFecha("a confirmar"), "a confirmar")
+  })
+})
+
+describe("enumerar", () => {
+  test("une con comas y una y final", () => {
+    assert.equal(enumerar([]), "")
+    assert.equal(enumerar(["DNI"]), "DNI")
+    assert.equal(enumerar(["DNI", "teléfono"]), "DNI y teléfono")
+    assert.equal(enumerar(["nombre", "DNI", "teléfono"]), "nombre, DNI y teléfono")
   })
 })

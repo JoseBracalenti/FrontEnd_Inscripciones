@@ -13,6 +13,18 @@ import { Loader2, AlertCircle, ArrowLeft, CheckCircle2, Info } from "lucide-reac
 import Link from "next/link"
 import Image from "next/image"
 import { useUserAuth } from "@/contexts/user-auth-context"
+import { calcularEdad, EDAD_MINORIA } from "@/lib/edad"
+import {
+  contactoCargado,
+  datosResponsable,
+  deResponsable,
+  EMAIL_REGEX,
+  errorResponsable,
+  faltantesResponsable,
+  RESPONSABLE_VACIO,
+  type ResponsableForm,
+} from "@/lib/registro"
+import { enumerar } from "@/lib/utils/formato"
 
 const SEXO_OPTIONS = [
   { value: "M", label: "Masculino" },
@@ -28,9 +40,6 @@ const TIPO_DOC_OPTIONS = [
   { value: "LE", label: "LE" },
   { value: "Otro", label: "Otro" },
 ]
-
-// El backend lo exige (C-12, DatosAlumnoDto: @NotBlank @Email): acá se frena antes el error de tipeo más común
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export default function UserRegisterPage() {
   const router = useRouter()
@@ -58,29 +67,12 @@ export default function UserRegisterPage() {
     poseeCud: false,
     discapacidad: "",
     ocupacion: "",
-    responsableNombre: "",
-    responsableApellido: "",
-    responsableParentesco: "",
-    responsableTipoDocumento: "",
-    responsableNumeroDocumento: "",
-    responsableDomicilio: "",
-    responsableLocalidad: "",
-    responsableTelefono: "",
-    responsableEmail: "",
-    responsableSexo: "",
-    responsableOcupacion: "",
   })
+  // Padre, madre o tutor si es menor; contacto de emergencia si es mayor. Con los nombres de DatosResponsableDto.
+  const [responsable, setResponsable] = useState<ResponsableForm>(RESPONSABLE_VACIO)
 
-  const calcularEdad = (fechaNacimiento: string) => {
-    if (!fechaNacimiento) return null
-    const hoy = new Date()
-    const nacimiento = new Date(fechaNacimiento)
-    let edadCalc = hoy.getFullYear() - nacimiento.getFullYear()
-    const mes = hoy.getMonth() - nacimiento.getMonth()
-    if (mes < 0 || (mes === 0 && hoy.getDate() < nacimiento.getDate())) {
-      edadCalc--
-    }
-    return edadCalc
+  const setCampoResponsable = (campo: keyof ResponsableForm, valor: string) => {
+    setResponsable(prev => ({ ...prev, [campo]: valor }))
   }
 
   const handleFechaNacimientoChange = (fecha: string) => {
@@ -88,7 +80,9 @@ export default function UserRegisterPage() {
     setEdad(calcularEdad(fecha))
   }
 
-  const isMinor = edad !== null && edad < 18
+  const isMinor = edad !== null && edad < EDAD_MINORIA
+  // El menor lo manda siempre; el mayor, solo si empezó a cargar su contacto (el backend se lo deja opcional, C-44)
+  const conResponsable = isMinor || (edad !== null && contactoCargado(responsable))
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -112,6 +106,7 @@ export default function UserRegisterPage() {
       setIsLoading(false)
       return
     }
+    // El backend lo exige (C-12, DatosAlumnoDto: @NotBlank @Email): acá se frena antes el error de tipeo más común
     const email = formData.email.trim()
     if (!EMAIL_REGEX.test(email)) {
       setError(email ? "El email no es válido" : "El email es obligatorio")
@@ -133,9 +128,15 @@ export default function UserRegisterPage() {
       setIsLoading(false)
       return
     }
-    if (isMinor) {
-      if (!formData.responsableNombre.trim() || !formData.responsableApellido.trim()) {
-        setError("Para menores de 18 años son obligatorios el nombre y apellido del responsable")
+    // Las mismas reglas que el backend (PUF-123): mejor avisar todo lo que falta junto que de a un 400 por vez
+    const datosDelResponsable = conResponsable ? datosResponsable(responsable, isMinor) : undefined
+    if (datosDelResponsable) {
+      const faltan = faltantesResponsable(datosDelResponsable, isMinor)
+      const errorDelResponsable = faltan.length > 0
+        ? `Faltan datos ${deResponsable(isMinor)}: ${enumerar(faltan)}`
+        : errorResponsable(datosDelResponsable, isMinor, formData.numeroDocumento)
+      if (errorDelResponsable) {
+        setError(errorDelResponsable)
         setIsLoading(false)
         return
       }
@@ -159,19 +160,7 @@ export default function UserRegisterPage() {
       ...(formData.poseeCud && { poseeCud: true }),
       ...(formData.discapacidad.trim() && { discapacidad: formData.discapacidad.trim() }),
       ...(formData.ocupacion.trim() && { ocupacion: formData.ocupacion.trim() }),
-      ...(isMinor && {
-        responsableNombre: formData.responsableNombre.trim(),
-        responsableApellido: formData.responsableApellido.trim(),
-        ...(formData.responsableParentesco.trim() && { responsableParentesco: formData.responsableParentesco.trim() }),
-        ...(formData.responsableTipoDocumento && { responsableTipoDocumento: formData.responsableTipoDocumento }),
-        ...(formData.responsableNumeroDocumento.trim() && { responsableNumeroDocumento: formData.responsableNumeroDocumento.trim() }),
-        ...(formData.responsableDomicilio.trim() && { responsableDomicilio: formData.responsableDomicilio.trim() }),
-        ...(formData.responsableLocalidad.trim() && { responsableLocalidad: formData.responsableLocalidad.trim() }),
-        ...(formData.responsableTelefono.trim() && { responsableTelefono: formData.responsableTelefono.trim() }),
-        ...(formData.responsableEmail.trim() && { responsableEmail: formData.responsableEmail.trim() }),
-        ...(formData.responsableSexo && { responsableSexo: formData.responsableSexo }),
-        ...(formData.responsableOcupacion.trim() && { responsableOcupacion: formData.responsableOcupacion.trim() }),
-      }),
+      ...(datosDelResponsable && { responsable: datosDelResponsable }),
     })
 
     if (result.success) {
@@ -224,7 +213,8 @@ export default function UserRegisterPage() {
                 <Info className="h-4 w-4 text-primary" />
                 <AlertTitle>Información importante</AlertTitle>
                 <AlertDescription className="text-sm">
-                  Completá todos los datos. Si sos menor de 18 años, también se requieren los datos del responsable.
+                  Completá todos los datos. Si sos menor de 18 años, también se requieren los de tu padre, madre o
+                  tutor: documento, fecha de nacimiento, domicilio, teléfono y email.
                 </AlertDescription>
               </Alert>
 
@@ -487,27 +477,38 @@ export default function UserRegisterPage() {
                   </div>
                 </div>
 
-                {isMinor && (
+                {edad !== null && (
                   <div className="space-y-4 rounded-lg border p-4">
-                    <h3 className="font-medium text-foreground">Datos del responsable (menor de 18 años)</h3>
+                    <div className="space-y-1">
+                      <h3 className="font-medium text-foreground">
+                        {isMinor ? "Datos del responsable (padre, madre o tutor)" : "Contacto de emergencia (opcional)"}
+                      </h3>
+                      <p className="text-xs text-muted-foreground">
+                        {isMinor
+                          ? "Como sos menor de 18 años, son obligatorios los datos de tu padre, madre o tutor."
+                          : "Podés dejar a alguien a quien avisar en caso de emergencia. Si lo cargás, el nombre, el apellido y el teléfono son obligatorios."}
+                      </p>
+                    </div>
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div className="space-y-2">
-                        <Label htmlFor="responsableNombre">Nombre del responsable *</Label>
+                        <Label htmlFor="responsableNombre">Nombre *</Label>
                         <Input
                           id="responsableNombre"
-                          value={formData.responsableNombre}
-                          onChange={(e) => setFormData(prev => ({ ...prev, responsableNombre: e.target.value }))}
-                          required={isMinor}
+                          value={responsable.nombre}
+                          onChange={(e) => setCampoResponsable("nombre", e.target.value)}
+                          maxLength={255}
+                          required={conResponsable}
                           disabled={isLoading || success}
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label htmlFor="responsableApellido">Apellido del responsable *</Label>
+                        <Label htmlFor="responsableApellido">Apellido *</Label>
                         <Input
                           id="responsableApellido"
-                          value={formData.responsableApellido}
-                          onChange={(e) => setFormData(prev => ({ ...prev, responsableApellido: e.target.value }))}
-                          required={isMinor}
+                          value={responsable.apellido}
+                          onChange={(e) => setCampoResponsable("apellido", e.target.value)}
+                          maxLength={255}
+                          required={conResponsable}
                           disabled={isLoading || success}
                         />
                       </div>
@@ -516,112 +517,141 @@ export default function UserRegisterPage() {
                       <Label htmlFor="responsableParentesco">Relación con el alumno (parentesco)</Label>
                       <Input
                         id="responsableParentesco"
-                        placeholder="Ej. Madre, Padre, Tutor"
-                        value={formData.responsableParentesco}
-                        onChange={(e) => setFormData(prev => ({ ...prev, responsableParentesco: e.target.value }))}
+                        placeholder={isMinor ? "Ej. Madre, Padre, Tutor" : "Ej. Madre, Pareja, Hermano"}
+                        value={responsable.parentesco}
+                        onChange={(e) => setCampoResponsable("parentesco", e.target.value)}
+                        maxLength={50}
                         disabled={isLoading || success}
                       />
                     </div>
+                    {isMinor && (
+                      <>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <div className="space-y-2">
+                            <Label>Tipo de documento</Label>
+                            <Select
+                              value={responsable.tipoDocumento || OPTIONAL}
+                              onValueChange={(v) => setCampoResponsable("tipoDocumento", v === OPTIONAL ? "" : v)}
+                              disabled={isLoading || success}
+                            >
+                              <SelectTrigger>
+                                <SelectValue placeholder="Seleccionar (opcional)" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {TIPO_DOC_OPTIONS.map((o) => (
+                                  <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="space-y-2">
+                            <Label htmlFor="responsableNumeroDocumento">Número de documento *</Label>
+                            <Input
+                              id="responsableNumeroDocumento"
+                              placeholder="12345678"
+                              value={responsable.numeroDocumento}
+                              onChange={(e) => setCampoResponsable("numeroDocumento", e.target.value.replace(/\D/g, ""))}
+                              maxLength={8}
+                              required
+                              disabled={isLoading || success}
+                            />
+                          </div>
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="responsableFechaNacimiento">Fecha de nacimiento *</Label>
+                          <Input
+                            id="responsableFechaNacimiento"
+                            type="date"
+                            value={responsable.fechaNacimiento}
+                            onChange={(e) => setCampoResponsable("fechaNacimiento", e.target.value)}
+                            max={new Date().toISOString().split("T")[0]}
+                            required
+                            disabled={isLoading || success}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="responsableDomicilio">Domicilio *</Label>
+                          <Input
+                            id="responsableDomicilio"
+                            placeholder="Calle y número"
+                            value={responsable.domicilio}
+                            onChange={(e) => setCampoResponsable("domicilio", e.target.value)}
+                            maxLength={255}
+                            required
+                            disabled={isLoading || success}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="responsableLocalidad">Localidad</Label>
+                          <Input
+                            id="responsableLocalidad"
+                            placeholder="Ciudad"
+                            value={responsable.localidad}
+                            onChange={(e) => setCampoResponsable("localidad", e.target.value)}
+                            maxLength={255}
+                            disabled={isLoading || success}
+                          />
+                        </div>
+                      </>
+                    )}
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div className="space-y-2">
-                        <Label>Tipo de documento</Label>
-                        <Select
-                          value={formData.responsableTipoDocumento || OPTIONAL}
-                          onValueChange={(v) => setFormData(prev => ({ ...prev, responsableTipoDocumento: v === OPTIONAL ? "" : v }))}
-                          disabled={isLoading || success}
-                        >
-                          <SelectTrigger>
-                            <SelectValue placeholder="Seleccionar (opcional)" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {TIPO_DOC_OPTIONS.map((o) => (
-                              <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="responsableNumeroDocumento">Número de documento</Label>
-                        <Input
-                          id="responsableNumeroDocumento"
-                          placeholder="12345678"
-                          value={formData.responsableNumeroDocumento}
-                          onChange={(e) => setFormData(prev => ({ ...prev, responsableNumeroDocumento: e.target.value.replace(/\D/g, "") }))}
-                          maxLength={8}
-                          disabled={isLoading || success}
-                        />
-                      </div>
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="responsableDomicilio">Domicilio</Label>
-                      <Input
-                        id="responsableDomicilio"
-                        placeholder="Calle y número"
-                        value={formData.responsableDomicilio}
-                        onChange={(e) => setFormData(prev => ({ ...prev, responsableDomicilio: e.target.value }))}
-                        disabled={isLoading || success}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="responsableLocalidad">Localidad</Label>
-                      <Input
-                        id="responsableLocalidad"
-                        placeholder="Ciudad"
-                        value={formData.responsableLocalidad}
-                        onChange={(e) => setFormData(prev => ({ ...prev, responsableLocalidad: e.target.value }))}
-                        disabled={isLoading || success}
-                      />
-                    </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div className="space-y-2">
-                        <Label htmlFor="responsableTelefono">Teléfono</Label>
+                        <Label htmlFor="responsableTelefono">Teléfono *</Label>
                         <Input
                           id="responsableTelefono"
                           type="tel"
-                          value={formData.responsableTelefono}
-                          onChange={(e) => setFormData(prev => ({ ...prev, responsableTelefono: e.target.value }))}
+                          placeholder="3424567890"
+                          value={responsable.telefono}
+                          onChange={(e) => setCampoResponsable("telefono", e.target.value)}
+                          maxLength={255}
+                          required={conResponsable}
                           disabled={isLoading || success}
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label htmlFor="responsableEmail">Email</Label>
+                        <Label htmlFor="responsableEmail">{isMinor ? "Email *" : "Email"}</Label>
                         <Input
                           id="responsableEmail"
                           type="email"
-                          value={formData.responsableEmail}
-                          onChange={(e) => setFormData(prev => ({ ...prev, responsableEmail: e.target.value }))}
+                          value={responsable.email}
+                          onChange={(e) => setCampoResponsable("email", e.target.value)}
+                          maxLength={255}
+                          required={isMinor}
                           disabled={isLoading || success}
                         />
                       </div>
                     </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div className="space-y-2">
-                        <Label>Sexo</Label>
-                        <Select
-                          value={formData.responsableSexo || undefined}
-                          onValueChange={(v) => setFormData(prev => ({ ...prev, responsableSexo: v }))}
-                          disabled={isLoading || success}
-                        >
-                          <SelectTrigger>
-                            <SelectValue placeholder="Seleccionar (opcional)" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {SEXO_OPTIONS.map((o) => (
-                              <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                    {isMinor && (
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-2">
+                          <Label>Sexo</Label>
+                          <Select
+                            value={responsable.sexo || undefined}
+                            onValueChange={(v) => setCampoResponsable("sexo", v)}
+                            disabled={isLoading || success}
+                          >
+                            <SelectTrigger>
+                              <SelectValue placeholder="Seleccionar (opcional)" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {SEXO_OPTIONS.map((o) => (
+                                <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="responsableOcupacion">Ocupación</Label>
+                          <Input
+                            id="responsableOcupacion"
+                            value={responsable.ocupacion}
+                            onChange={(e) => setCampoResponsable("ocupacion", e.target.value)}
+                            maxLength={200}
+                            disabled={isLoading || success}
+                          />
+                        </div>
                       </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="responsableOcupacion">Ocupación</Label>
-                        <Input
-                          id="responsableOcupacion"
-                          value={formData.responsableOcupacion}
-                          onChange={(e) => setFormData(prev => ({ ...prev, responsableOcupacion: e.target.value }))}
-                          disabled={isLoading || success}
-                        />
-                      </div>
-                    </div>
+                    )}
                   </div>
                 )}
 
