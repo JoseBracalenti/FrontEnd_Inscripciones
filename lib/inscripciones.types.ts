@@ -6,7 +6,8 @@ export interface DivisionHorarioDto {
   id: number
   letra: string
   horarios: string
-  cupo: number
+  /** null = sin límite de cupo (así lo trata el backend) */
+  cupo: number | null
   cantidadInscriptos: number
   instrumentoDescripcion?: string | null
 }
@@ -14,12 +15,14 @@ export interface DivisionHorarioDto {
 export interface CursoDisponibleDto {
   id: number
   descripcion: string
-  edadMinima: number
-  edadMaxima: number
-  carreraId: number
-  carreraNombre: string
-  /** Enrollment cost for this course in the cycle; null if not defined */
-  montoMatricula?: number | null
+  /** null = sin límite de edad (P-21: solo los preparatorios de inglés tienen máximo) */
+  edadMinima: number | null
+  edadMaxima: number | null
+  /** null si el curso no tiene carrera asociada */
+  carreraId: number | null
+  carreraNombre: string | null
+  /** Costo de matrícula del curso en el ciclo. Nunca es null: los cursos sin costo cargado no se listan. */
+  montoMatricula: number
   divisiones: DivisionHorarioDto[]
 }
 
@@ -40,10 +43,20 @@ export interface MatriculaResponse {
   anio: number
 }
 
-/** 201 with cuotas pending (optional body shape) */
+/**
+ * 201 de «cuotas pendientes» (GlobalExceptionHandler): la inscripción quedó registrada pero deuda no generó las
+ * cuotas. inscripcionId es el id de la inscripción pública, el mismo que iduInscripcionPublic en la respuesta normal.
+ */
 export interface CuotasPendienteBody {
   message: string
   inscripcionId: number
+}
+
+/** Lo que puede responder el 201 de POST /matricular */
+export type MatriculaResultado = MatriculaResponse | CuotasPendienteBody
+
+export function esCuotasPendientes(res: MatriculaResultado): res is CuotasPendienteBody {
+  return "inscripcionId" in res && res.inscripcionId != null
 }
 
 /**
@@ -60,7 +73,8 @@ export interface DatosAlumnoDto {
   telefono?: string | null
   escuela?: string | null
   nivelEscolar?: string | null
-  email?: string | null
+  /** Obligatorio (C-12): el backend lo valida con @NotBlank y @Email */
+  email: string
   fechaNacimiento: string
   poseeCud?: boolean | null
   discapacidad?: string | null
@@ -143,7 +157,6 @@ export interface PerfilAlumnoResponse {
   discapacidad?: string | null
   sexo: string
   ocupacion?: string | null
+  /** Solo viene si el alumno es menor de 18 */
   responsable?: ResponsablePerfilDto | null
-  /** true when student data already existed in the system (e.g. linked from previous record); false when new */
-  existedPreviously?: boolean
 }

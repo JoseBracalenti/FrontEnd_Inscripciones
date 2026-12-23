@@ -4,7 +4,7 @@ import type {
   AlumnoResponse,
   CursoDisponibleDto,
   MatriculaRequest,
-  MatriculaResponse,
+  MatriculaResultado,
   PerfilAlumnoResponse,
 } from "@/lib/inscripciones.types"
 
@@ -31,6 +31,7 @@ export const inscripcionesService = {
   /**
    * GET /api/v1/inscripciones/cursos-disponibles?anio=<number>
    * Returns courses and divisions available for the authenticated student (filtered by age).
+   * 404 (ApiError) when there is no ciclo lectivo for that year.
    */
   async getCursosDisponibles(anio: number): Promise<CursoDisponibleDto[]> {
     return apiClient.get<CursoDisponibleDto[]>(
@@ -40,10 +41,10 @@ export const inscripcionesService = {
 
   /**
    * POST /api/v1/inscripciones/matricular — enroll authenticated student in a division.
-   * 201: MatriculaResponse or body with message + inscripcionId when cuotas pending.
+   * 201: MatriculaResponse or body with message + inscripcionId when cuotas pending (see esCuotasPendientes).
    */
-  async matricular(payload: MatriculaRequest): Promise<MatriculaResponse> {
-    return apiClient.post<MatriculaResponse>("/api/v1/inscripciones/matricular", {
+  async matricular(payload: MatriculaRequest): Promise<MatriculaResultado> {
+    return apiClient.post<MatriculaResultado>("/api/v1/inscripciones/matricular", {
       body: payload,
     })
   },
