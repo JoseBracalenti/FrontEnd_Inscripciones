@@ -76,6 +76,14 @@ export default function EstudianteDeudaPage() {
       if (esUrlPagoValida(codigo.urlPago)) {
         window.open(codigo.urlPago, "_blank", "noopener,noreferrer")
         estado = { tipo: "abierto", url: codigo.urlPago }
+      } else if (codigo.urlPago == null) {
+        // El backend no arma la URL mientras el pago online esté deshabilitado
+        // (deuda.pagos.pluspagos.habilitado=false hasta que la municipalidad lo confirme).
+        estado = {
+          tipo: "error",
+          mensaje: "El pago online todavía no está habilitado. Podés pagar con el volante en las cajas de cobro.",
+          irATesoreria: false,
+        }
       } else {
         estado = {
           tipo: "error",
