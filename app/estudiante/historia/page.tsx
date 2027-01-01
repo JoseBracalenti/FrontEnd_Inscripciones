@@ -13,9 +13,9 @@ import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from "@/
 import { Badge } from "@/components/ui/badge"
 import { History, Loader2 } from "lucide-react"
 import { academicoService } from "@/lib/services/academico.service"
+import { presentacionInscripcionHistoria } from "@/lib/historia"
 import type {
   CalificacionItem,
-  EstadoPromocion,
   InscripcionHistoriaDto,
   MiHistoriaAcademicaResponse,
 } from "@/lib/academico.types"
@@ -73,17 +73,6 @@ function formatCalificacionForStudent(cal: CalificacionItem): { label: string; v
       value: format ? format(cal[key]) : String(cal[key] ?? "—"),
     }))
     .filter(({ value }) => value !== "—")
-}
-
-/** Student-facing promotion status labels and badge variant. */
-const ESTADO_PROMOCION: Record<
-  EstadoPromocion,
-  { label: string; variant: "default" | "secondary" | "destructive" | "outline" }
-> = {
-  PROMOVIDO: { label: "Promovido", variant: "default" },
-  DEBE_RENDIR_EXAMEN: { label: "Debe rendir examen", variant: "secondary" },
-  RECURSA: { label: "Recursa", variant: "destructive" },
-  EN_CURSO: { label: "En curso", variant: "outline" },
 }
 
 export default function EstudianteHistoriaPage() {
@@ -173,7 +162,9 @@ export default function EstudianteHistoriaPage() {
 
           <div className="space-y-4">
             <h2 className="text-lg font-semibold">Inscripciones</h2>
-            {inscripciones.map((insc: InscripcionHistoriaDto, index: number) => (
+            {inscripciones.map((insc: InscripcionHistoriaDto, index: number) => {
+              const presentacion = presentacionInscripcionHistoria(insc)
+              return (
               <Card key={insc.idInscripcionAcademica ?? index}>
                 <CardHeader className="pb-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -186,12 +177,12 @@ export default function EstudianteHistoriaPage() {
                     {insc.anio != null && (
                       <Badge variant="secondary">{insc.anio}</Badge>
                     )}
-                    {insc.estadoInscripcion && (
+                    {presentacion.mostrarEstadoInscripcion && insc.estadoInscripcion && (
                       <Badge variant="outline">{insc.estadoInscripcion}</Badge>
                     )}
-                    {insc.estadoPromocion != null && ESTADO_PROMOCION[insc.estadoPromocion as EstadoPromocion] && (
-                      <Badge variant={ESTADO_PROMOCION[insc.estadoPromocion as EstadoPromocion].variant}>
-                        {ESTADO_PROMOCION[insc.estadoPromocion as EstadoPromocion].label}
+                    {presentacion.badgeTexto != null && presentacion.badgeVariant != null && (
+                      <Badge variant={presentacion.badgeVariant}>
+                        {presentacion.badgeTexto}
                       </Badge>
                     )}
                     {formatEstadoAcademico(insc.estadoAcademico) && (
@@ -200,6 +191,9 @@ export default function EstudianteHistoriaPage() {
                       </span>
                     )}
                   </div>
+                  {presentacion.ayuda && (
+                    <p className="text-sm text-muted-foreground">{presentacion.ayuda}</p>
+                  )}
                 </CardHeader>
                 <CardContent className="space-y-3">
                   {insc.calificaciones && insc.calificaciones.length > 0 && (
@@ -243,7 +237,8 @@ export default function EstudianteHistoriaPage() {
                     )}
                 </CardContent>
               </Card>
-            ))}
+              )
+            })}
           </div>
         </div>
       )}
