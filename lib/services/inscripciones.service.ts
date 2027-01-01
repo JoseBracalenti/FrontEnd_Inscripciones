@@ -2,6 +2,7 @@ import { apiClient } from "@/lib/api-client"
 import type {
   AltaAlumnoRequest,
   AlumnoResponse,
+  CatalogosResponse,
   CursoDisponibleDto,
   MatriculaRequest,
   MatriculaResultado,
@@ -9,6 +10,16 @@ import type {
 } from "@/lib/inscripciones.types"
 
 export const inscripcionesService = {
+  /**
+   * GET /api/v1/inscripciones/catalogos — listas de la ficha (sin sesión).
+   * El registro las usa para sexo, tipo de documento, nivel escolar y parentesco.
+   */
+  async getCatalogos(): Promise<CatalogosResponse> {
+    return apiClient.get<CatalogosResponse>("/api/v1/inscripciones/catalogos", {
+      skipAuth: true,
+    })
+  },
+
   /**
    * POST /api/v1/inscripciones/alumnos — register new student (no auth).
    * 201: AlumnoResponse; 400/409: throws with message from body.
