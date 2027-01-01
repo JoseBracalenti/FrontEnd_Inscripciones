@@ -68,6 +68,10 @@ export interface InscripcionHistoriaDto {
   estadoInscripcion?: string
   /** Promotion status: PROMOVIDO, DEBE_RENDIR_EXAMEN, RECURSA, EN_CURSO; null when no cierre yet. */
   estadoPromocion?: EstadoPromocion | null
+  /** Situación de la cursada: PROMOVIDO, DEBE_RENDIR_EXAMEN, RECURSA, EN_CURSO, NO_PROMOVIO, SIN_CONFIRMAR, CURSADO, ANULADA, SIN_CIERRE. */
+  situacion?: string | null
+  /** Texto listo para mostrar; si viene, reemplaza a estadoPromocion. */
+  situacionTexto?: string | null
   calificaciones?: CalificacionItem[]
   estadoAcademico?: string
   actas?: unknown[]
