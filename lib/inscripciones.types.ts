@@ -1,4 +1,18 @@
 /**
+ * GET /api/v1/inscripciones/catalogos — listas de la ficha (sin sesión).
+ * Solo valores activos, en el orden en que se muestran. El valor de cada lista es el texto que se envía al escribir.
+ */
+export interface CatalogosResponse {
+  tipoDocumento: string[]
+  sexo: string[]
+  /** Responsable de un menor: madre, padre o tutor. */
+  parentesco: string[]
+  /** Contacto de un alumno adulto: suma «Otro». */
+  parentescoAdulto: string[]
+  nivelEscolar: string[]
+}
+
+/**
  * GET /api/v1/inscripciones/cursos-disponibles?anio=<number>
  */
 

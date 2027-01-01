@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState } from "react"
+import React, { useCallback, useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -25,21 +25,11 @@ import {
   type ResponsableForm,
 } from "@/lib/registro"
 import { enumerar } from "@/lib/utils/formato"
-
-const SEXO_OPTIONS = [
-  { value: "M", label: "Masculino" },
-  { value: "F", label: "Femenino" },
-  { value: "X", label: "Otro / No binario" },
-]
+import { inscripcionesService } from "@/lib/services/inscripciones.service"
+import { catalogosDesdeRespuesta } from "@/lib/catalogos"
+import type { CatalogosResponse } from "@/lib/inscripciones.types"
 
 const OPTIONAL = "none"
-const TIPO_DOC_OPTIONS = [
-  { value: OPTIONAL, label: "Seleccionar (opcional)" },
-  { value: "DNI", label: "DNI" },
-  { value: "LC", label: "LC" },
-  { value: "LE", label: "LE" },
-  { value: "Otro", label: "Otro" },
-]
 
 export default function UserRegisterPage() {
   const router = useRouter()
@@ -70,6 +60,37 @@ export default function UserRegisterPage() {
   })
   // Padre, madre o tutor si es menor; contacto de emergencia si es mayor. Con los nombres de DatosResponsableDto.
   const [responsable, setResponsable] = useState<ResponsableForm>(RESPONSABLE_VACIO)
+  const [catalogos, setCatalogos] = useState<CatalogosResponse | null>(null)
+  const [catalogosCargando, setCatalogosCargando] = useState(true)
+  const [catalogosError, setCatalogosError] = useState(false)
+
+  const cargarCatalogos = useCallback(async () => {
+    setCatalogosCargando(true)
+    setCatalogosError(false)
+    try {
+      const data = await inscripcionesService.getCatalogos()
+      const parsed = catalogosDesdeRespuesta(data)
+      if (!parsed) {
+        setCatalogos(null)
+        setCatalogosError(true)
+        return
+      }
+      setCatalogos(parsed)
+    } catch {
+      // Sin lista de respaldo: el formulario sigue con lo escrito y se puede reintentar
+      setCatalogos(null)
+      setCatalogosError(true)
+    } finally {
+      setCatalogosCargando(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void cargarCatalogos()
+  }, [cargarCatalogos])
+
+  const listasListas = catalogos != null && !catalogosCargando
+  const listasDeshabilitadas = !listasListas || isLoading || success
 
   const setCampoResponsable = (campo: keyof ResponsableForm, valor: string) => {
     setResponsable(prev => ({ ...prev, [campo]: valor }))
@@ -81,6 +102,15 @@ export default function UserRegisterPage() {
   }
 
   const isMinor = edad !== null && edad < EDAD_MINORIA
+
+  // «Otro» vale solo para el contacto de un adulto: si con la fecha de nacimiento pasa a ser menor, se quita
+  useEffect(() => {
+    if (!isMinor || !catalogos) return
+    setResponsable(prev =>
+      prev.parentesco && !catalogos.parentesco.includes(prev.parentesco) ? { ...prev, parentesco: "" } : prev
+    )
+  }, [isMinor, catalogos])
+
   // El menor lo manda siempre; el mayor, solo si empezó a cargar su contacto (el backend se lo deja opcional, C-44)
   const conResponsable = isMinor || (edad !== null && contactoCargado(responsable))
 
@@ -120,6 +150,11 @@ export default function UserRegisterPage() {
     }
     if (!formData.localidad.trim()) {
       setError("La localidad es obligatoria")
+      setIsLoading(false)
+      return
+    }
+    if (!catalogos) {
+      setError("No se pudieron cargar las opciones del formulario. Reintentá para continuar.")
       setIsLoading(false)
       return
     }
@@ -219,6 +254,21 @@ export default function UserRegisterPage() {
               </Alert>
 
               <form onSubmit={handleSubmit} className="space-y-6">
+                {catalogosError && (
+                  <Alert variant="destructive">
+                    <AlertCircle className="h-4 w-4" />
+                    <AlertTitle>No se pudieron cargar las opciones del formulario</AlertTitle>
+                    <AlertDescription className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <span>Lo que ya escribiste se mantiene. Reintentá para ver las listas.</span>
+                      <Button type="button" variant="outline" size="sm" onClick={() => void cargarCatalogos()}>
+                        Reintentar
+                      </Button>
+                    </AlertDescription>
+                  </Alert>
+                )}
+                {catalogosCargando && !catalogosError && (
+                  <p className="text-sm text-muted-foreground">Cargando opciones del formulario...</p>
+                )}
                 {error && (
                   <Alert variant="destructive">
                     <AlertCircle className="h-4 w-4" />
@@ -309,15 +359,16 @@ export default function UserRegisterPage() {
                       <Select
                         value={formData.tipoDocumento || OPTIONAL}
                         onValueChange={(v) => setFormData(prev => ({ ...prev, tipoDocumento: v === OPTIONAL ? "" : v }))}
-                        disabled={isLoading || success}
+                        disabled={listasDeshabilitadas}
                       >
                         <SelectTrigger id="tipoDocumento">
                           <SelectValue placeholder="Seleccionar (opcional)" />
                         </SelectTrigger>
                         <SelectContent>
-                          {TIPO_DOC_OPTIONS.map((o) => (
-                            <SelectItem key={o.value} value={o.value}>
-                              {o.label}
+                          <SelectItem value={OPTIONAL}>Seleccionar (opcional)</SelectItem>
+                          {(catalogos?.tipoDocumento ?? []).map((valor) => (
+                            <SelectItem key={valor} value={valor}>
+                              {valor}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -359,15 +410,15 @@ export default function UserRegisterPage() {
                       <Select
                         value={formData.sexo || undefined}
                         onValueChange={(v) => setFormData(prev => ({ ...prev, sexo: v }))}
-                        disabled={isLoading || success}
+                        disabled={listasDeshabilitadas}
                       >
                         <SelectTrigger id="sexo">
                           <SelectValue placeholder="Seleccionar" />
                         </SelectTrigger>
                         <SelectContent>
-                          {SEXO_OPTIONS.map((o) => (
-                            <SelectItem key={o.value} value={o.value}>
-                              {o.label}
+                          {(catalogos?.sexo ?? []).map((valor) => (
+                            <SelectItem key={valor} value={valor}>
+                              {valor}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -435,13 +486,23 @@ export default function UserRegisterPage() {
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="nivelEscolar">Nivel escolar</Label>
-                      <Input
-                        id="nivelEscolar"
-                        placeholder="Ej. Primario, Secundario"
-                        value={formData.nivelEscolar}
-                        onChange={(e) => setFormData(prev => ({ ...prev, nivelEscolar: e.target.value }))}
-                        disabled={isLoading || success}
-                      />
+                      <Select
+                        value={formData.nivelEscolar || OPTIONAL}
+                        onValueChange={(v) => setFormData(prev => ({ ...prev, nivelEscolar: v === OPTIONAL ? "" : v }))}
+                        disabled={listasDeshabilitadas}
+                      >
+                        <SelectTrigger id="nivelEscolar">
+                          <SelectValue placeholder="Seleccionar (opcional)" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={OPTIONAL}>Seleccionar (opcional)</SelectItem>
+                          {(catalogos?.nivelEscolar ?? []).map((valor) => (
+                            <SelectItem key={valor} value={valor}>
+                              {valor}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
                   </div>
                   <div className="flex items-center space-x-2">
@@ -515,14 +576,23 @@ export default function UserRegisterPage() {
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="responsableParentesco">Relación con el alumno (parentesco)</Label>
-                      <Input
-                        id="responsableParentesco"
-                        placeholder={isMinor ? "Ej. Madre, Padre, Tutor" : "Ej. Madre, Pareja, Hermano"}
-                        value={responsable.parentesco}
-                        onChange={(e) => setCampoResponsable("parentesco", e.target.value)}
-                        maxLength={50}
-                        disabled={isLoading || success}
-                      />
+                      <Select
+                        value={responsable.parentesco || OPTIONAL}
+                        onValueChange={(v) => setCampoResponsable("parentesco", v === OPTIONAL ? "" : v)}
+                        disabled={listasDeshabilitadas}
+                      >
+                        <SelectTrigger id="responsableParentesco">
+                          <SelectValue placeholder="Seleccionar (opcional)" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={OPTIONAL}>Seleccionar (opcional)</SelectItem>
+                          {((isMinor ? catalogos?.parentesco : catalogos?.parentescoAdulto) ?? []).map((valor) => (
+                            <SelectItem key={valor} value={valor}>
+                              {valor}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
                     {isMinor && (
                       <>
@@ -532,14 +602,15 @@ export default function UserRegisterPage() {
                             <Select
                               value={responsable.tipoDocumento || OPTIONAL}
                               onValueChange={(v) => setCampoResponsable("tipoDocumento", v === OPTIONAL ? "" : v)}
-                              disabled={isLoading || success}
+                              disabled={listasDeshabilitadas}
                             >
                               <SelectTrigger>
                                 <SelectValue placeholder="Seleccionar (opcional)" />
                               </SelectTrigger>
                               <SelectContent>
-                                {TIPO_DOC_OPTIONS.map((o) => (
-                                  <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                                <SelectItem value={OPTIONAL}>Seleccionar (opcional)</SelectItem>
+                                {(catalogos?.tipoDocumento ?? []).map((valor) => (
+                                  <SelectItem key={valor} value={valor}>{valor}</SelectItem>
                                 ))}
                               </SelectContent>
                             </Select>
@@ -626,16 +697,17 @@ export default function UserRegisterPage() {
                         <div className="space-y-2">
                           <Label>Sexo</Label>
                           <Select
-                            value={responsable.sexo || undefined}
-                            onValueChange={(v) => setCampoResponsable("sexo", v)}
-                            disabled={isLoading || success}
+                            value={responsable.sexo || OPTIONAL}
+                            onValueChange={(v) => setCampoResponsable("sexo", v === OPTIONAL ? "" : v)}
+                            disabled={listasDeshabilitadas}
                           >
                             <SelectTrigger>
                               <SelectValue placeholder="Seleccionar (opcional)" />
                             </SelectTrigger>
                             <SelectContent>
-                              {SEXO_OPTIONS.map((o) => (
-                                <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                              <SelectItem value={OPTIONAL}>Seleccionar (opcional)</SelectItem>
+                              {(catalogos?.sexo ?? []).map((valor) => (
+                                <SelectItem key={valor} value={valor}>{valor}</SelectItem>
                               ))}
                             </SelectContent>
                           </Select>
@@ -655,7 +727,7 @@ export default function UserRegisterPage() {
                   </div>
                 )}
 
-                <Button type="submit" className="w-full" disabled={isLoading || success}>
+                <Button type="submit" className="w-full" disabled={isLoading || success || !listasListas}>
                   {isLoading ? (
                     <>
                       <Loader2 className="mr-2 h-4 w-4 animate-spin" />
