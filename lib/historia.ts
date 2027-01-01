@@ -54,7 +54,8 @@ export function varianteSituacion(situacion: string | null | undefined): Variant
 /**
  * Presentación de una inscripción en la historia académica.
  * Con situacionTexto se muestra ese texto (salvo SIN_CIERRE, que no se muestra) y no estadoPromocion.
- * Con situacion ANULADA no se repite ABANDONADA.
+ * Si la situación ya dice un resultado, no se muestra el estado interno de la inscripción: las cursadas viejas están
+ * ACTIVA y se vería «ACTIVA» junto a «Promovido». Sin resultado todavía (EN_CURSO, SIN_CIERRE) se muestra como siempre.
  */
 export function presentacionInscripcionHistoria(
   insc: InscripcionParaPresentacion
@@ -62,8 +63,9 @@ export function presentacionInscripcionHistoria(
   const situacion = textoPresente(insc.situacion)
   const situacionTexto = textoPresente(insc.situacionTexto)
   const estadoInscripcion = textoPresente(insc.estadoInscripcion)
-  const mostrarEstadoInscripcion =
-    estadoInscripcion != null && !(situacion === "ANULADA" && estadoInscripcion === "ABANDONADA")
+  const situacionConResultado =
+    situacionTexto != null && situacion !== "EN_CURSO" && situacion !== "SIN_CIERRE"
+  const mostrarEstadoInscripcion = estadoInscripcion != null && !situacionConResultado
 
   if (situacionTexto) {
     if (situacion === "SIN_CIERRE") {

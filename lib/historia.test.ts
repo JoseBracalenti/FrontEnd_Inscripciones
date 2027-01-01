@@ -55,8 +55,22 @@ describe("presentacionInscripcionHistoria", () => {
     assert.equal(presentacion.badgeTexto, "No promovió, puede cursarla de nuevo")
     assert.equal(presentacion.badgeVariant, "outline")
     assert.equal(presentacion.ayuda, null)
-    assert.equal(presentacion.mostrarEstadoInscripcion, true)
+    assert.equal(presentacion.mostrarEstadoInscripcion, false)
     assert.notEqual(presentacion.badgeTexto, "desaprobó")
+  })
+
+  test("con una situación con resultado no se muestra el estado interno de la inscripción", () => {
+    const conResultado = ["PROMOVIDO", "DEBE_RENDIR_EXAMEN", "RECURSA", "NO_PROMOVIO", "CURSADO", "SIN_CONFIRMAR", "ANULADA"]
+    for (const situacion of conResultado) {
+      for (const estadoInscripcion of ["ACTIVA", "FINALIZADA"]) {
+        const p = presentacionInscripcionHistoria(insc({ situacion, situacionTexto: "Texto", estadoInscripcion }))
+        assert.equal(p.mostrarEstadoInscripcion, false, `${situacion} ${estadoInscripcion}`)
+      }
+    }
+    for (const situacion of ["EN_CURSO", "SIN_CIERRE"]) {
+      const p = presentacionInscripcionHistoria(insc({ situacion, situacionTexto: "Texto", estadoInscripcion: "ACTIVA" }))
+      assert.equal(p.mostrarEstadoInscripcion, true, situacion)
+    }
   })
 
   test("las variantes de la situación siguen el contrato y ninguna es destructive", () => {
