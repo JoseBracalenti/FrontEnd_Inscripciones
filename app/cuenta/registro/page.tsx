@@ -95,8 +95,8 @@ export default function UserRegisterPage() {
       setIsLoading(false)
       return
     }
-    if (formData.password.length < 6) {
-      setError("La contraseña debe tener al menos 6 caracteres")
+    if (formData.password.length < 8) {
+      setError("La contraseña debe tener al menos 8 caracteres")
       setIsLoading(false)
       return
     }
@@ -255,7 +255,7 @@ export default function UserRegisterPage() {
                       <Input
                         id="password"
                         type="password"
-                        placeholder="Mínimo 6 caracteres"
+                        placeholder="Mínimo 8 caracteres"
                         value={formData.password}
                         onChange={(e) => setFormData(prev => ({ ...prev, password: e.target.value }))}
                         required
